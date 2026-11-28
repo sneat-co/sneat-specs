@@ -33,8 +33,12 @@ Examples:
 
 ## Toolbar
 
-- **One `ion-toolbar`**, `color="light"` by default. Only diverge to
-  `color="primary"` when the content genuinely needs the visual distinction (rare).
+- **Content-page headers MUST have a light background in every Sneat app.**
+  Use one `ion-toolbar` with explicit `color="light"`. Do not leave the toolbar
+  on its default background or use `color="primary"` for visual distinction.
+  Non-Ionic content-page headers use the equivalent neutral light background.
+  This requirement applies to list, detail, form and operational pages,
+  including their loading, empty and error states.
 - **Back button** in `<ion-buttons slot="start">` as
   `<ion-back-button [defaultHref]="$defaultBackUrl()" />`. **Recommended:** use the
   `$defaultBackUrl()` signal rather than hard-coding a route.
@@ -88,8 +92,10 @@ The footer is **not** dialogs-only: listus's routed `list-page` carries a
 persistent footer action row for its whole-list actions. The test is *scope*
 (does the action apply to the whole page?), not *whether the page is a dialog*.
 
-**Recommended:** don't add a footer to plain detail/edit pages — put their
-submit/cancel in the form's own footer (see [`forms.md`](./forms.md)) or a card.
+A form's submit is never a whole-page action: on a routed page (a
+create/detail/edit page, not a dialog page) it goes directly under the form's
+last field, not in a page `ion-footer` or toolbar (see [`forms.md`](./forms.md)).
+Dialog pages presented as modals follow [`modals.md`](./modals.md).
 
 ## Segments (in-page tabs)
 
