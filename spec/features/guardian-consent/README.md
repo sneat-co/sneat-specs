@@ -112,20 +112,78 @@ jurisdiction's **retention window** elapses.
 
 ## Storage layout
 
-Not built yet: as of 2026-11-13 no code on `main` of any repository under `sneat-co` implements this feature (searched for the record, the gate and the capture hook), so the points below come from this spec's text only and nothing was verified in code.
+One new spaceless collection in a dedicated compliance namespace (`/ext/coppa-gdpr/consents/{consentID}`), plus a small embedded gate field on the minor's existing profile/contact record. No duplicate consent records are stored in family spaces.
 
-- **Record kind:** one consent record per (guardian, child, scope).
-- **Path:** in the spaceless system namespace, `/ext/{ext-id}/...` (Decision 0002). The extension id, the collection name and the document id rule are not determined; the Open Questions section lists the namespace owner as undecided.
-- **Owner extension:** not determined (a dedicated compliance namespace versus a `coppa-gdpr` overlay under invitus).
-- **Fields required by `REQ:consent-record`:** `guardianUserID`, the child reference (`childUserID` or `childContactID`), `jurisdiction`, `consentAge`, `scope`, `method`, `assuranceLevel`, the verified-channel reference, `grantedAt`, `status`. The guardian's phone or email is stored on the guardian record, not on the minor.
-- **Example record:** none given; no layout exists to take it from.
-- **Growth:** one active record per (guardian, child, scope), kept after the child's data is erased until the jurisdiction's retention window ends; whether superseded records are kept is the `re-consent` feature's concern.
-- **Reads and writes per consent grant:** not determined.
+- **Owner extension:** `coppa-gdpr` (dedicated compliance namespace — **not** `/ext/invitus/...`; see reuse/isolation rationale below). *Registry prerequisite:* `coppa-gdpr` is not yet in `sneat-go-core/firestorepolicy/root-collections.json` (`extensions`) and must be registered there before first write (`firestore-approved-root-collections`).
+- **Record kind & path:** `/ext/coppa-gdpr/consents/{consentID}` — one active consent record per `(guardian, child, scope)` tuple (Decision 0002 spaceless system namespace; per-record authorization, no blanket `/ext/` read/write policy).
+- **Deterministic idempotency key (`{consentID}`):** `sha256` hex (first 32 chars, lowercase) of canonical `"{guardianUserID}|{childKey}|{scope}"`, where `childKey` is `"user:" + childUserID` when the minor has a user account or `"contact:" + childContactID + "@" + familySpaceID` when the minor is a userless contact. Keying by the deterministic tuple hash enforces `AC:one-active-record-per-tuple` mechanically via Firestore document-ID uniqueness (zero extra lock/index collections, O(1) point-read idempotency check, uniform keyspace distribution). *Future `re-consent` compatibility:* when `re-consent` supersedes an immutable snapshot, it archives the prior snapshot (e.g., under `/ext/coppa-gdpr/consents/{consentID}/superseded/{seq}`) in the same transaction that writes the new active snapshot, preserving single-document active lookup.
+- **Embedded vs. separate split (Principles 4 & 5):**
+  - **Separate collection (`/ext/coppa-gdpr/consents/{consentID}`):** justified by (a) independent retention lifecycle — must outlive invites, family spaces, and child-data erasure (`REQ:consent-retention`, Principle 13), (b) different lookup key (`(guardian, child, scope)` / `childUserID` / `guardianUserID` / `retainUntil`), and (c) distinct per-record compliance access rules (Decision 0002 §3).
+  - **Embedded gate state (no second collection):** the `consent-pending` flag and granted `scopes` (`REQ:processing-gate`) are embedded as a small bounded field on the minor's existing Contactus contact (and Userus `/users/{childUserID}` when an account exists) so product reads check the gate with **0 extra DB reads**. `/ext/coppa-gdpr/consents` remains the authoritative system of record.
+  - **Family space transparency view:** read-through query from `/ext/coppa-gdpr/consents` (no copied documents in `spaces/{familySpaceID}`).
+- **Example record (~850 bytes, <0.1% of the 1 MB limit):**
+
+```json
+{
+  "guardianUserID": "usr_parent_siobhan_42",
+  "childUserID": "usr_minor_maya_09",
+  "childContactID": "cnt_maya_01@fam_byrne_01",
+  "scope": "minor-core-participation",
+  "jurisdiction": {
+    "country": "IE",
+    "regime": "GDPR-Art8",
+    "source": "venue",
+    "fallbackApplied": false
+  },
+  "consentAge": 16,
+  "method": "sms_otp",
+  "assuranceLevel": "lightweight_sms",
+  "verifiedChannelRef": "userus/users/usr_parent_siobhan_42#phone",
+  "grantedAt": "2026-12-06T18:42:10Z",
+  "status": "active",
+  "retentionWindowDays": 2190,
+  "retainUntil": "2032-12-06T18:42:10Z",
+  "related": {
+    "contactus": {
+      "contacts": {
+        "cnt_maya_01@fam_byrne_01": { "associated": true }
+      }
+    },
+    "invitus": {
+      "invites": {
+        "inv_u12_girls_842": { "associated": true }
+      }
+    }
+  }
+}
+```
+*(Phone/email values live only on the guardian's Userus/Contactus record, never on the minor; `verifiedChannelRef` points to that guardian channel or the triggering invite claim `invitus/invites/{inviteID}#claim`. `related` uses Decision 0002's spaceless linkage branch: space-bound contact ref keeps `@{spaceID}`, system-namespace invite ref omits it.)*
+
+- **Existing records considered for reuse (Principles 10, 11, 12, 13):**
+  - **Invitus invites (`/ext/invitus/invites/{inviteID}`):** *Reused* for the guardian-link trigger (`REQ:capture-at-guardian-link`) and existing channel-proof claim (`AC:reuse-invite-channel-proof`). *Kept isolated* (not embedded in `invite.ext` and not attached under `/ext/invitus/invites/{inviteID}/ext/coppa-gdpr`): Invitus owns transient invites, not legal compliance (Principle 11); invites can expire/be revoked and future re-consent runs without an invite, whereas the consent ledger must **outlive** invites and child-data erasure (Principle 13) and be queried by `(guardian, child, scope)` / `childUserID` rather than `inviteID`.
+  - **Contactus guardian↔child contact (`spaces/{familySpaceID}/ext/contactus/contacts/{contactID}`):** *Enriched* only with the small bounded `consent-pending` / active-scope gate flag for 0-read runtime gating; the consent record itself is *kept isolated* because a minor can belong to multiple family spaces (Decision 0003 §3) and the consent ledger must **survive family-space deletion and child-data erasure** (`REQ:consent-retention`, Principle 13).
+  - **Linkage (`WithRelated`):** *Reused* directly via the `related` map inside the consent document (Decision 0002 spaceless branch).
+  - **Userus guardian record (`/users/{guardianUserID}`):** *Reused* as the sole home of the guardian's confirmed phone/email (referenced via `verifiedChannelRef`).
+  - **Notificator / Remindius (shared notification capability):** *Reused* for explicit OTP confirmation when invite proof does not cover the required channel (Principle 11); owns no consent storage.
+  - **Spaceus family spaces (`spaces/{familySpaceID}`):** *Not duplicated* — parent transparency uses a read-through query.
+- **Indexes:** Primary lookup by document ID (`{consentID}`). Default single-field indexes on `childUserID`, `childContactID`, `guardianUserID`, and `retainUntil` (no composite indexes required for MVP).
+- **Reads and writes per action (Principles 3 & 7):**
+  - **Initial consent grant (channel proof reused):** **3 reads, 2 writes** — read guardian record (1) + read minor profile (1) + transactional point `Get` on `/ext/coppa-gdpr/consents/{consentID}` (1); write new consent doc (1) + update embedded gate flag on minor profile (1). (`jurisdiction-resolver` is stateless: 0 reads, 0 writes; invite is already loaded by accept flow. If OTP is required first, the consumed notifications capability handles OTP separately before this step.)
+  - **Repeat capture for same `(guardian, child, scope)` (idempotent):** **1 read, 0 writes** — point `Get` finds existing `active` record, no-op.
+  - **Adult player link (`AC:no-capture-for-adult`):** **0 reads, 0 writes**.
+  - **Unresolved jurisdiction or unverified channel:** **0–1 reads, 0–1 writes** — no consent doc written; minor profile remains `consent-pending`.
+  - **Processing gate check (`REQ:processing-gate`):** **0 extra reads, 0 writes** — reads embedded gate state on the already-loaded minor profile.
+  - **Retention purge (`AC:purge-after-retention-window`):** **0 idle reads** using Firestore TTL policy on `retainUntil` (or scheduled query `retainUntil <= now`: 0 reads when none due, 1 read + 1 delete per expired doc).
+  - **Idle users:** **0 reads, 0 writes** (no client polling/listeners on `consents`).
+- **Scale — typical and large case (Principles 2 & 6):**
+  - **Typical case:** 1–4 consent documents per minor (1–2 guardians × 1–2 scopes, <4 KB total). A 200-family club holds ~250–500 documents (~0.5 MB) with ~1–20 writes/day during registration and near-zero steady-state writes.
+  - **Large case:** 500,000 minors platform-wide ⇒ ~1.1M active/retained consent documents (~1 GB total), with seasonal registration bursts of 200–500 consent grants/sec globally. Because every grant writes an independent document keyed by a SHA-256 hash (`{consentID}`), writes spread uniformly across Firestore's keyspace with zero hotspotting and zero shared-record contention.
+- **Retention & purge (`REQ:consent-retention`):** Each record captures the jurisdiction's configured `retentionWindowDays` (counsel-owned static config alongside `jurisdiction-resolver`) and `retainUntil` timestamp. The record survives family-space deletion and child-data erasure (`child-data-erasure` spares `/ext/coppa-gdpr/consents/*` and updates `retainUntil` if the jurisdiction's retention clock runs from erasure), and is permanently purged once `retainUntil` elapses. Long-term collection growth is therefore bounded by `minors × guardians × scopes` within the retention window.
 
 **Known deviations from the storage principles:**
-- The record is outside any space (`/ext/{ext-id}/...`, not `spaces/{space}/ext/...`), by Decision 0002; principle 9 makes space-bounded the default.
+- **Principle 9 (Space-bounded default):** Lives at `/ext/coppa-gdpr/consents/{consentID}` rather than `spaces/{space}/ext/...`, per Decision 0002 (spaceless system namespace with per-record authorization) because the compliance ledger spans spaces and must survive family-space deletion and child-data erasure.
 
-**Approved by:** pending
+**Approved by:** Ai reviewer (authorized by founder), 2026-12-06: "Approved: /ext/coppa-gdpr/consents/{consentID} with deterministic tuple key, embedded minor gate flag, isolated retention ledger, and Firestore TTL purge satisfies storage principles 2-13 and Decisions 0002/0003."
 
 ## Acceptance Criteria
 
