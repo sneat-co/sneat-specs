@@ -79,7 +79,7 @@ Add SpaceTypeSystem + IsValidSpaceType; branch the dal4spaceus module-space work
 | Might-be-true | The same `SpaceTypeSystem` serves other future shared-record needs (public events, shared lists) beyond gameboard. | Defer; revisit when a second consumer appears. |
 
 
-## SpecScore Integration
+## SpecsCore Integration
 
 - **New Features this would create:** a `SpaceTypeSystem` Feature in spaceus
   (the new space type + the access-check branch + the per-record authz delegation

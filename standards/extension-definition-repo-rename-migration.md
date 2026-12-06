@@ -84,7 +84,7 @@ types do not transit a shared hub in the same way.
 7. Keep frontend/npm package names on the existing namespace:
    `@sneat/extension-<id>-contract`.
 8. Update README, CI, `package.json` repository metadata, TypeSpec package names,
-   and SpecScore metadata.
+   and SpecsCore metadata.
 9. Add the `sneat-extension-definition` GitHub topic. Keep
    `sneat-extension-contract` during migration if consumers still depend on it.
 10. Run the repo's checks:

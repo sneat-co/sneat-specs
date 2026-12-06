@@ -1,6 +1,6 @@
 # sneat-specs
 
-Public specifications and standards for the Sneat platform (SpecScore-managed).
+Public specifications and standards for the Sneat platform (SpecsCore-managed).
 
 ## 🧭 Start here: [Core Entities of the Sneat Platform](standards/core-entities.md)
 
@@ -15,8 +15,8 @@ Read it before designing a new extension or a new entity.
 
 | Directory | Purpose |
 |---|---|
-| [`spec/`](spec/README.md) | SpecScore-formatted specifications — `features/`, `ideas/`, `plans/`, `decisions/`. |
-| [`standards/`](standards/README.md) | House standards & conventions that span repos (not SpecScore-gated). |
+| [`spec/`](spec/README.md) | SpecsCore-formatted specifications — `features/`, `ideas/`, `plans/`, `decisions/`. |
+| [`standards/`](standards/README.md) | House standards & conventions that span repos (not SpecsCore-gated). |
 
 ## Standards
 

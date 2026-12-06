@@ -33,7 +33,7 @@ Deliver prevention before cleanup: measure the live tree, review ownership, land
 
 ### Audit verification
 
-A complete read-only, name-only scan at one fixed snapshot enumerated every page and recursively visited missing parent references. Private operator evidence retains the full per-root/per-subcollection count tables; concrete paths stay outside Git. Independent server-side COUNT queries matched the three largest collection counts. Independent review round 3 recomputed recursive totals, checked retained versus proposed-deletion classifications, and confirmed every deletion approval flag remains false. Plan and rule review rounds 1–2 resolved sequencing and registry-authority findings; no findings remain. SpecScore lint passes. These receipts validate this audit and proposed plan, not deployed runtime controls.
+A complete read-only, name-only scan at one fixed snapshot enumerated every page and recursively visited missing parent references. Private operator evidence retains the full per-root/per-subcollection count tables; concrete paths stay outside Git. Independent server-side COUNT queries matched the three largest collection counts. Independent review round 3 recomputed recursive totals, checked retained versus proposed-deletion classifications, and confirmed every deletion approval flag remains false. Plan and rule review rounds 1–2 resolved sequencing and registry-authority findings; no findings remain. SpecsCore lint passes. These receipts validate this audit and proposed plan, not deployed runtime controls.
 
 ### Verified server checkpoint — 2026-10-27
 
