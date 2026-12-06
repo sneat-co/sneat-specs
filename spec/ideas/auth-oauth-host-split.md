@@ -65,7 +65,7 @@ Sign-in for all Sneat apps no longer depends on any Cloudflare Worker: `auth.sne
 | Should-be-true | Switching DNS for `auth.sneat.co` can be done with no sign-in downtime | Provision the Firebase custom domain and certificate before moving traffic |
 | Might-be-true | Firebase Hosting works behind a proxied Cloudflare record | Firebase and Cloudflare docs; otherwise use a DNS-only record |
 
-## SpecScore Integration
+## SpecsCore Integration
 
 - **New Features this would create:** TBD at design time (OAuth host configuration in sneat-core-modules auth/oauth).
 - **Existing Features affected:** Sneat OAuth server (sneat-core-modules `auth/oauth`), Sneat CLI device login, Firebase auth configuration in sneat-libs (unchanged authDomain).

@@ -66,7 +66,7 @@ Age-gating reuses Decision 0003 minor-determination; a jurisdiction resolver (de
 | Might-be-true | A parent-facing transparency surface measurably increases trust/conversion. | Defer; revisit with the trust-surface design. |
 
 
-## SpecScore Integration
+## SpecsCore Integration
 
 - **New Features this would create:** `coppa-gdpr` (the child-privacy compliance
   layer: jurisdiction resolver, consent record, parental access/deletion,

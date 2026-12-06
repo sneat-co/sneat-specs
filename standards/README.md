@@ -2,7 +2,7 @@
 
 Cross-repo house standards and conventions for the Sneat platform. Unlike
 [`spec/`](../spec/README.md), these are living conventions rather than
-SpecScore-gated feature specs — they describe how we build, not what we're
+SpecsCore-gated feature specs — they describe how we build, not what we're
 building.
 
 ## Contents
