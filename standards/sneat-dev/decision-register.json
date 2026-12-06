@@ -1,0 +1,769 @@
+{
+  "schema_status": "provisional; not a Specs Core import schema",
+  "decisions": [
+    {
+      "id": "1",
+      "topic": "Primary audience",
+      "decision": "Both individuals and teams from day one",
+      "option": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "2",
+      "topic": "Product identity",
+      "decision": "AI-native development control centre",
+      "option": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "3",
+      "topic": "Execution philosophy",
+      "decision": "Hybrid approach",
+      "option": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "4",
+      "topic": "Deployment",
+      "decision": "Cloud and self-hosted equally",
+      "option": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "5",
+      "topic": "Authority",
+      "decision": "Observe and advise; execute explicitly authorized actions",
+      "option": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "6",
+      "topic": "Product scope",
+      "decision": "Personal first, expand gradually",
+      "option": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "7",
+      "topic": "Adoption philosophy",
+      "decision": "Progressive adoption",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "8",
+      "topic": "Source of truth",
+      "decision": "Hybrid ownership",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "9",
+      "topic": "Workbench and Cockpit independence",
+      "decision": "Complementary",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "10",
+      "topic": "Role of AI",
+      "decision": "Optional intelligence",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "11",
+      "topic": "Product entry point",
+      "decision": "Multiple perspectives",
+      "option": "D",
+      "status": "confirmed"
+    },
+    {
+      "id": "12",
+      "topic": "Infrastructure responsibility",
+      "decision": "Development-level management",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "13",
+      "topic": "Agent coordination",
+      "decision": "Agent-neutral coordination",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "14",
+      "topic": "Data ownership and privacy",
+      "decision": "Selective synchronization",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "15",
+      "topic": "Extensibility",
+      "decision": "Open integration interfaces",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "16",
+      "topic": "Workflow philosophy",
+      "decision": "Opinionated defaults",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "17",
+      "topic": "Differentiator",
+      "decision": "Connected development context",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "18",
+      "topic": "Project management",
+      "decision": "Lightweight native activities",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "19",
+      "topic": "Attention",
+      "decision": "Prioritized attention centre",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "20",
+      "topic": "Safety",
+      "decision": "Risk-based safeguards",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "21",
+      "topic": "Offline operation",
+      "decision": "Resilient operation",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "22",
+      "topic": "Onboarding",
+      "decision": "Discovery first",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "23",
+      "topic": "History",
+      "decision": "Development-oriented history",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "24",
+      "topic": "Cost awareness",
+      "decision": "Visibility and recommendations",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "25",
+      "topic": "Commercial model",
+      "decision": "Open core capabilities and commercial services",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "26",
+      "topic": "Team governance",
+      "decision": "Explicit sharing boundaries",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "27",
+      "topic": "Customization",
+      "decision": "Configurable perspectives",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "28",
+      "topic": "Environments",
+      "decision": "Local and remote development",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "29",
+      "topic": "Activity model",
+      "decision": "Independent activities",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "30",
+      "topic": "Project model",
+      "decision": "Logical project",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "31",
+      "topic": "Workspace model",
+      "decision": "Logical workspaces",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "32",
+      "topic": "Discovery",
+      "decision": "Bounded automatic discovery",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "33",
+      "topic": "Connectivity",
+      "decision": "Hybrid connectivity",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "34",
+      "topic": "Freshness",
+      "decision": "Hybrid updates",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "35",
+      "topic": "Storage",
+      "decision": "Distributed ownership",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "36",
+      "topic": "Resource identity",
+      "decision": "Stable identities with external references",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "37",
+      "topic": "Execution responsibility",
+      "decision": "Shared execution capabilities",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "38",
+      "topic": "Workflows",
+      "decision": "Declarative definitions with executable steps",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "39",
+      "topic": "Operation tracking",
+      "decision": "Tracked operation lifecycle",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "40",
+      "topic": "Agent integration",
+      "decision": "Capability-based integrations",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "41",
+      "topic": "Relationship discovery",
+      "decision": "Evidence-based inference",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "42",
+      "topic": "Notifications",
+      "decision": "Configurable channels",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "43",
+      "topic": "Configuration",
+      "decision": "Layered configuration",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "44",
+      "topic": "Local service",
+      "decision": "Lightweight extensible service",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E1",
+      "topic": "Epic distinction",
+      "decision": "Distinct epics and efforts",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E2",
+      "topic": "Nested epics",
+      "decision": "Epics can contain sub-epics",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E3",
+      "topic": "Nested efforts",
+      "decision": "Efforts can contain sub-efforts and tasks",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E4",
+      "topic": "Optional hierarchy",
+      "decision": "All hierarchy levels optional where appropriate",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E5",
+      "topic": "Promotion",
+      "decision": "Entity types fixed after creation",
+      "option": "A",
+      "status": "confirmed"
+    },
+    {
+      "id": "E6",
+      "topic": "Cross-project scope",
+      "decision": "Both epics and efforts can span projects",
+      "option": "C",
+      "status": "confirmed"
+    },
+    {
+      "id": "E7",
+      "topic": "Stages",
+      "decision": "Separate maturity milestones associated with epics and efforts",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E8",
+      "topic": "MVP scope",
+      "decision": "Efforts and tasks first; epic domain model now, UI later",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E9",
+      "topic": "Effort types",
+      "decision": "Built-in and optional custom types",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E10",
+      "topic": "Task hierarchy",
+      "decision": "Recursively nested tasks",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E11",
+      "topic": "Parent relationships",
+      "decision": "At most one hierarchical parent; additional associations allowed",
+      "option": "A",
+      "status": "confirmed"
+    },
+    {
+      "id": "E12",
+      "topic": "Dependencies",
+      "decision": "Independent graph with cycle prevention",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E13",
+      "topic": "External issues",
+      "decision": "Map to epics, efforts or tasks by meaning",
+      "option": "C",
+      "status": "confirmed"
+    },
+    {
+      "id": "E14",
+      "topic": "Acceptance criteria",
+      "decision": "Optional explicit criteria with evidence",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E15",
+      "topic": "Completion",
+      "decision": "Suggest based on children and evidence; explicit decision required",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E16",
+      "topic": "Planning",
+      "decision": "Incremental decomposition",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E17",
+      "topic": "Assignment",
+      "decision": "Optional responsible owner, multiple contributors and attempts",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E18",
+      "topic": "Status",
+      "decision": "Standard lifecycle separate from execution and attention",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E19",
+      "topic": "Decisions",
+      "decision": "First-class records with rationale and related entities",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E20",
+      "topic": "Definition storage",
+      "decision": "Portable versionable definitions and synchronized runtime metadata",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E21",
+      "topic": "Ad-hoc execution",
+      "decision": "Discover independently and associate later",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E22",
+      "topic": "Worktrees",
+      "decision": "Flexible associations with recommended isolation",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E23",
+      "topic": "Effort ownership",
+      "decision": "Optional responsible human or team, delegated execution",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "E24",
+      "topic": "Progress",
+      "decision": "Counts, milestones, blockers, outcomes and acceptance evidence",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I1",
+      "topic": "Specs Core ownership",
+      "decision": "Canonical specification model; compatible standalone operation",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I2",
+      "topic": "Contracts",
+      "decision": "Open capability contracts with optional product extensions",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I3",
+      "topic": "Independence",
+      "decision": "Every product standalone with optional integrations",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I4",
+      "topic": "References",
+      "decision": "Portable conventions with provider identifiers",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I5",
+      "topic": "Codegrafer",
+      "decision": "Embedded views, search and navigation through capabilities",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I6",
+      "topic": "DataTug",
+      "decision": "Contextual data views, queries and comparisons",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I7",
+      "topic": "Rehearsal",
+      "decision": "Structured AC references, execution and evidence",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I8",
+      "topic": "AC portability",
+      "decision": "Provider-independent criteria with optional validators",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I9",
+      "topic": "Activation",
+      "decision": "Discover capabilities and offer contextual activation",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I10",
+      "topic": "Identity",
+      "decision": "Shared where convenient; independent deployments supported",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I11",
+      "topic": "Standups",
+      "decision": "Evidence-based summaries for participant review",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I12",
+      "topic": "Standup outcomes",
+      "decision": "Propose and create authorized epics, efforts, tasks and work-plan updates",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I13",
+      "topic": "Metrics",
+      "decision": "Contextual effort, resource, cost and outcome metrics; no individual rankings",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I14",
+      "topic": "Retrospectives",
+      "decision": "Link improvements to efforts and track outcomes",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I15",
+      "topic": "Integration strategy",
+      "decision": "Audit, preserve and incrementally align",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "I16",
+      "topic": "Monetization",
+      "decision": "Independent products and services; optional bundles",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "M1",
+      "topic": "Success",
+      "decision": "Daily usefulness through dogfooding",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "M2",
+      "topic": "Release boundaries",
+      "decision": "Separate core and integrated ecosystem MVPs",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "M3",
+      "topic": "Cockpit entry",
+      "decision": "Unified overview, prioritized attention and multiple perspectives",
+      "option": "D",
+      "status": "confirmed"
+    },
+    {
+      "id": "M4",
+      "topic": "Workbench priorities",
+      "decision": "Discovery, organization, worktrees, agents and effort context",
+      "option": "D",
+      "status": "confirmed"
+    },
+    {
+      "id": "M5",
+      "topic": "Platforms",
+      "decision": "Linux and macOS first; accommodate Windows",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "M6",
+      "topic": "Agents",
+      "decision": "Several through shared capabilities, varying depth",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "M7",
+      "topic": "Specs Core",
+      "decision": "Canonical model, standalone compatibility and deep optional integration",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "M8",
+      "topic": "Other integrations",
+      "decision": "Preserve existing; selected vertical slices, not all release blockers",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "M9",
+      "topic": "Control",
+      "decision": "Selected authorized tracked operations with safeguards",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "M10",
+      "topic": "Teams",
+      "decision": "Team-ready architecture, explicit sharing and basic collaboration",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "M11",
+      "topic": "Costs",
+      "decision": "Available token, compute and cost information with reliable attribution",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "M12",
+      "topic": "Completion",
+      "decision": "Explicit criteria, verified scenarios, dogfooding and human release decision",
+      "option": "C",
+      "status": "confirmed"
+    },
+    {
+      "id": "R1",
+      "topic": "Sequencing",
+      "decision": "Incremental vertical slices",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "R2",
+      "topic": "Dogfooding",
+      "decision": "Prefer Sneat tools, record gaps, do not block progress",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "R3",
+      "topic": "Roadmap",
+      "decision": "Shared milestones and independent product roadmaps",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "R4",
+      "topic": "Existing implementation",
+      "decision": "Evidence-based incremental alignment",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "R5",
+      "topic": "Documentation",
+      "decision": "Central ecosystem and authoritative product-specific docs",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "R6",
+      "topic": "Blueprint",
+      "decision": "Preserve original; maintain human-friendly derivative",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "R7",
+      "topic": "Authority",
+      "decision": "Material changes require human approval",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "R8",
+      "topic": "Inception",
+      "decision": "Non-destructive audit and review; implementation after checkpoint",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "R9",
+      "topic": "Review",
+      "decision": "Strategic and high-risk independent review; proportionate routine review",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "R10",
+      "topic": "Brand",
+      "decision": "Sneat Dev umbrella with distinct product brands",
+      "option": "B",
+      "status": "confirmed"
+    },
+    {
+      "id": "R11",
+      "topic": "Positioning",
+      "decision": "Intent-driven development with deterministic tools and verifiable outcomes",
+      "option": "C",
+      "status": "confirmed"
+    },
+    {
+      "id": "R12",
+      "topic": "Depth",
+      "decision": "Comprehensive interactive handbook without artificial page limit",
+      "option": "C",
+      "status": "confirmed"
+    }
+  ],
+  "additional_decisions": [
+    {
+      "id": "BR1",
+      "topic": "Brand migration",
+      "decision": "Spec Score becomes Specs Core; replace SpecScore with SpecsCore across all repositories; domains unchanged; first effort of Sneat Dev MVP epic",
+      "status": "confirmed"
+    }
+  ]
+}
