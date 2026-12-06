@@ -29,3 +29,7 @@ Read it before designing a new extension or a new entity.
   repos, discovery topics.
 - [Frontend UX](standards/frontend-ux/README.md) — cards, buttons, lists, page
   layout, forms, modals, and loading/empty/error states for Sneat extensions.
+- [**Sneat Dev canonical ecosystem architecture & MVP roadmap**](standards/sneat-dev/README.md) —
+  vision, 109-decision register, domain invariants, capability contracts,
+  onboarding flow, and MVP release gates for Workbench, Cockpit, Specs Core,
+  CodeGrapher, DataTug, Rehearse, and Teamwork.

@@ -1,0 +1,113 @@
+# Sneat Dev — decision register
+
+108 confirmed questionnaire decisions plus subsequent brand decision. Labels are normalized from the conversation; first six option letters were not supplied. No implementation status is implied.
+
+- **1 — Primary audience** (choice recorded): Both individuals and teams from day one.
+- **2 — Product identity** (choice recorded): AI-native development control centre.
+- **3 — Execution philosophy** (choice recorded): Hybrid approach.
+- **4 — Deployment** (choice recorded): Cloud and self-hosted equally.
+- **5 — Authority** (choice recorded): Observe and advise; execute explicitly authorized actions.
+- **6 — Product scope** (choice recorded): Personal first, expand gradually.
+- **7 — Adoption philosophy** (B): Progressive adoption.
+- **8 — Source of truth** (B): Hybrid ownership.
+- **9 — Workbench and Cockpit independence** (B): Complementary.
+- **10 — Role of AI** (B): Optional intelligence.
+- **11 — Product entry point** (D): Multiple perspectives.
+- **12 — Infrastructure responsibility** (B): Development-level management.
+- **13 — Agent coordination** (B): Agent-neutral coordination.
+- **14 — Data ownership and privacy** (B): Selective synchronization.
+- **15 — Extensibility** (B): Open integration interfaces.
+- **16 — Workflow philosophy** (B): Opinionated defaults.
+- **17 — Differentiator** (B): Connected development context.
+- **18 — Project management** (B): Lightweight native activities.
+- **19 — Attention** (B): Prioritized attention centre.
+- **20 — Safety** (B): Risk-based safeguards.
+- **21 — Offline operation** (B): Resilient operation.
+- **22 — Onboarding** (B): Discovery first.
+- **23 — History** (B): Development-oriented history.
+- **24 — Cost awareness** (B): Visibility and recommendations.
+- **25 — Commercial model** (B): Open core capabilities and commercial services.
+- **26 — Team governance** (B): Explicit sharing boundaries.
+- **27 — Customization** (B): Configurable perspectives.
+- **28 — Environments** (B): Local and remote development.
+- **29 — Activity model** (B): Independent activities.
+- **30 — Project model** (B): Logical project.
+- **31 — Workspace model** (B): Logical workspaces.
+- **32 — Discovery** (B): Bounded automatic discovery.
+- **33 — Connectivity** (B): Hybrid connectivity.
+- **34 — Freshness** (B): Hybrid updates.
+- **35 — Storage** (B): Distributed ownership.
+- **36 — Resource identity** (B): Stable identities with external references.
+- **37 — Execution responsibility** (B): Shared execution capabilities.
+- **38 — Workflows** (B): Declarative definitions with executable steps.
+- **39 — Operation tracking** (B): Tracked operation lifecycle.
+- **40 — Agent integration** (B): Capability-based integrations.
+- **41 — Relationship discovery** (B): Evidence-based inference.
+- **42 — Notifications** (B): Configurable channels.
+- **43 — Configuration** (B): Layered configuration.
+- **44 — Local service** (B): Lightweight extensible service.
+- **E1 — Epic distinction** (B): Distinct epics and efforts.
+- **E2 — Nested epics** (B): Epics can contain sub-epics.
+- **E3 — Nested efforts** (B): Efforts can contain sub-efforts and tasks.
+- **E4 — Optional hierarchy** (B): All hierarchy levels optional where appropriate.
+- **E5 — Promotion** (A): Entity types fixed after creation.
+- **E6 — Cross-project scope** (C): Both epics and efforts can span projects.
+- **E7 — Stages** (B): Separate maturity milestones associated with epics and efforts.
+- **E8 — MVP scope** (B): Efforts and tasks first; epic domain model now, UI later.
+- **E9 — Effort types** (B): Built-in and optional custom types.
+- **E10 — Task hierarchy** (B): Recursively nested tasks.
+- **E11 — Parent relationships** (A): At most one hierarchical parent; additional associations allowed.
+- **E12 — Dependencies** (B): Independent graph with cycle prevention.
+- **E13 — External issues** (C): Map to epics, efforts or tasks by meaning.
+- **E14 — Acceptance criteria** (B): Optional explicit criteria with evidence.
+- **E15 — Completion** (B): Suggest based on children and evidence; explicit decision required.
+- **E16 — Planning** (B): Incremental decomposition.
+- **E17 — Assignment** (B): Optional responsible owner, multiple contributors and attempts.
+- **E18 — Status** (B): Standard lifecycle separate from execution and attention.
+- **E19 — Decisions** (B): First-class records with rationale and related entities.
+- **E20 — Definition storage** (B): Portable versionable definitions and synchronized runtime metadata.
+- **E21 — Ad-hoc execution** (B): Discover independently and associate later.
+- **E22 — Worktrees** (B): Flexible associations with recommended isolation.
+- **E23 — Effort ownership** (B): Optional responsible human or team, delegated execution.
+- **E24 — Progress** (B): Counts, milestones, blockers, outcomes and acceptance evidence.
+- **I1 — Specs Core ownership** (B): Canonical specification model; compatible standalone operation.
+- **I2 — Contracts** (B): Open capability contracts with optional product extensions.
+- **I3 — Independence** (B): Every product standalone with optional integrations.
+- **I4 — References** (B): Portable conventions with provider identifiers.
+- **I5 — Codegrafer** (B): Embedded views, search and navigation through capabilities.
+- **I6 — DataTug** (B): Contextual data views, queries and comparisons.
+- **I7 — Rehearsal** (B): Structured AC references, execution and evidence.
+- **I8 — AC portability** (B): Provider-independent criteria with optional validators.
+- **I9 — Activation** (B): Discover capabilities and offer contextual activation.
+- **I10 — Identity** (B): Shared where convenient; independent deployments supported.
+- **I11 — Standups** (B): Evidence-based summaries for participant review.
+- **I12 — Standup outcomes** (B): Propose and create authorized epics, efforts, tasks and work-plan updates.
+- **I13 — Metrics** (B): Contextual effort, resource, cost and outcome metrics; no individual rankings.
+- **I14 — Retrospectives** (B): Link improvements to efforts and track outcomes.
+- **I15 — Integration strategy** (B): Audit, preserve and incrementally align.
+- **I16 — Monetization** (B): Independent products and services; optional bundles.
+- **M1 — Success** (B): Daily usefulness through dogfooding.
+- **M2 — Release boundaries** (B): Separate core and integrated ecosystem MVPs.
+- **M3 — Cockpit entry** (D): Unified overview, prioritized attention and multiple perspectives.
+- **M4 — Workbench priorities** (D): Discovery, organization, worktrees, agents and effort context.
+- **M5 — Platforms** (B): Linux and macOS first; accommodate Windows.
+- **M6 — Agents** (B): Several through shared capabilities, varying depth.
+- **M7 — Specs Core** (B): Canonical model, standalone compatibility and deep optional integration.
+- **M8 — Other integrations** (B): Preserve existing; selected vertical slices, not all release blockers.
+- **M9 — Control** (B): Selected authorized tracked operations with safeguards.
+- **M10 — Teams** (B): Team-ready architecture, explicit sharing and basic collaboration.
+- **M11 — Costs** (B): Available token, compute and cost information with reliable attribution.
+- **M12 — Completion** (C): Explicit criteria, verified scenarios, dogfooding and human release decision.
+- **R1 — Sequencing** (B): Incremental vertical slices.
+- **R2 — Dogfooding** (B): Prefer Sneat tools, record gaps, do not block progress.
+- **R3 — Roadmap** (B): Shared milestones and independent product roadmaps.
+- **R4 — Existing implementation** (B): Evidence-based incremental alignment.
+- **R5 — Documentation** (B): Central ecosystem and authoritative product-specific docs.
+- **R6 — Blueprint** (B): Preserve original; maintain human-friendly derivative.
+- **R7 — Authority** (B): Material changes require human approval.
+- **R8 — Inception** (B): Non-destructive audit and review; implementation after checkpoint.
+- **R9 — Review** (B): Strategic and high-risk independent review; proportionate routine review.
+- **R10 — Brand** (B): Sneat Dev umbrella with distinct product brands.
+- **R11 — Positioning** (C): Intent-driven development with deterministic tools and verifiable outcomes.
+- **R12 — Depth** (C): Comprehensive interactive handbook without artificial page limit.
+- **BR1 — Brand migration** (choice recorded): Spec Score becomes Specs Core; replace SpecScore with SpecsCore across all repositories; domains unchanged; first effort of Sneat Dev MVP epic.
