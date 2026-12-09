@@ -167,7 +167,10 @@ sneat-go/pkg/modules/togethered/module.go    ← composition only
 - **Bot delivery:** keep command registration, handlers, callbacks,
   presentation, and conversational bindings under
   `sneat-bots/extensions/<id>`. They call extension backend APIs; they do not
-  define business rules and never import `sneat-go`.
+  define business rules and never import `sneat-go`. Bot production code and
+  tests must not resolve persistence through `sneat-go-core/facade`,
+  `GetSneatDB`, `dalgo` DB/transaction types, DAL, or DBO packages. Inject an
+  extension-owned application service and exchange presentation DTOs instead.
 - **Wiring:** `sneat-go/pkg/modules/<id>/module.go` may import the backend,
   integration, and bot packages and bind host callbacks. Keep this package
   deliberately small.
@@ -186,13 +189,17 @@ sneat-go/pkg/modules/togethered/module.go    ← composition only
    Do not "solve" Sneat-Go ownership by moving a forbidden sibling-backend
    dependency into the extension implementation repository.
 4. Move bot-owned code as one directory to `sneat-bots/extensions/<id>` and
-   remove every `sneat-go` import from it.
+   remove every host-persistence, DAL, DBO, and `sneat-go` import from both its
+   production code and tests. Move DB-backed behavior tests with the backend;
+   keep controller/view tests against service doubles.
 5. Reduce `sneat-go/pkg/modules/<id>` to registration/configuration and narrow
    host type translations. Cron registration in `pkg/sneatmain` should point to
    the implementation package.
 6. Test the backend, bot repository, and executable together in a temporary Go
-   workspace. Then publish in dependency order: backend tag, bot tag, Sneat-Go
-   version update.
+   workspace. Generate coverage profiles for every affected Go module, retain
+   the tests with the code they cover, and establish explicit numeric CI floors
+   from the measured post-extraction baselines. Then publish in dependency
+   order: backend tag, bot tag, Sneat-Go version update.
 7. Merge each repository through a PR only after its CI passes; delete the old
    Sneat-Go packages and update architecture/readme ownership links in the same
    extraction.
@@ -214,6 +221,21 @@ Make this scan a required CI job for every extracted implementation backend.
 Togethered's `.github/workflows/backend-ci.yml` is the reference: it excludes
 the module's own path and `ext-*` contract paths, then fails on every remaining
 Sneat product-backend import before lint/test/build can publish a tag.
+
+Dependency scans must fail closed when their search command is missing or
+errors. Do not use bare `! rg ...` on a runner that may not include ripgrep;
+use status-checked `git grep`, or install and verify the scanner first. The
+architecture job must be a dependency of the lint/test/build/tag job—an
+independent workflow that can fail after another workflow publishes a tag is
+not a release gate.
+
+Every affected repository CI also enforces a numeric, non-decreasing test
+coverage floor. Prefer Standard Go CI's `min_test_coverage_percent` input so
+the required test run both measures and checks coverage. A dedicated scoped
+job is appropriate for a bot extension or integration package, but merely
+uploading or printing coverage is not sufficient. Lowering a floor to
+accommodate deleted tests is a release blocker; migrate the tests to the new
+owner instead.
 
 ### Composition-root size check
 
