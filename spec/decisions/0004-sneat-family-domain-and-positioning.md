@@ -140,7 +140,7 @@ hosts and keep one canonical marketing host (matches the sneat.money pattern).
   off until a dedicated GA4 property exists.
 
 ## Observed Consequences
-- 2026-12-10: amended by [backstage ADR 0039](https://github.com/sneat-co/backstage/blob/main/docs/decisions/0039-sneat-app-and-sneat-work-domain-layout.md). The app on sneat.app is named **Sneat App**. Calls to action no longer go to `sneat.app/pwa/` (it redirects to the sneat.app landing, losing the visitor); they link to app routes that survive sign-in, starting with `https://sneat.app/new-family`.
+- 2026-12-10: amended by [backstage ADR 0039](https://github.com/sneat-co/backstage/blob/main/docs/decisions/0039-sneat-app-and-sneat-work-domain-layout.md). The app on sneat.app is named **Sneat App**. Calls to action no longer go to `sneat.app/pwa/` (it redirects to the sneat.app landing, losing the visitor); they link into the app through its login page, which returns to the path after `#`: "Create account" → `https://sneat.app/login#/new-family` (sign in, then create a space), "Sign in" → `https://sneat.app/login`, "Open app" → `https://sneat.app/main`. `/new-family` has no sign-in guard, so it is never linked directly.
 - 2026-07-13: initial release deployed (20 pages, worker `sneat-family`, apex +
   www→apex 301, security/caching headers, sitemap/robots/llms.txt). All routes
   return 200; no mobile overflow. No post-launch issues recorded yet.
