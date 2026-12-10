@@ -1,10 +1,10 @@
 ---
 format: https://specscore.md/decision-specification
-status: In Review
+status: Approved
 ---
 # Decision: Sneat.work hosting (app.sneat.work) and the Sneat.team merge
 
-**Status:** In Review
+**Status:** Approved
 **Date:** 2026-07-13
 **Owner:** alex
 **Tags:** website, brand, hosting, domains, auth, seo
@@ -122,6 +122,7 @@ Rejected: there is one `/team/` page; fabricating `/team/<path>` deep links woul
   5. Point `sneat.team` nameservers at Cloudflare and enable the redirect routes.
 
 ## Observed Consequences
+- 2026-12-10: **the app-hosting part of this decision is superseded by [backstage ADR 0039](https://github.com/sneat-co/backstage/blob/main/docs/decisions/0039-sneat-app-and-sneat-work-domain-layout.md).** The Sneat Work app is root-mounted on `sneat.work` itself (ADR-0001), with marketing under `/en/*`; `app.sneat.work` only 301s to the same path on `sneat.work`; `sneat.team` redirects to `sneat.work/en/team/`. The Sneat.team merge into the Team module stands.
 - 2026-07-13: repo changes prepared (sneat-work landing `/team/` + `/flow/`,
   hostname-routed worker + `app.sneat.work` route behind `APP_SPLIT_ENABLED`;
   sneat.team-website redirect worker; scrumspace redirect retargeted). Manual DNS
