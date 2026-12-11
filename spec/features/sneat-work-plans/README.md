@@ -810,7 +810,8 @@ typically 1 to 2, more for a user who lapsed from Pro with many teams.
      `affectsRank` true on the loaded space record, from the transition's
      commit until the chain finishes), even for an actor the chain has
      already converged. A rename's run sets `affectsRank` false (R51), so it
-     never triggers this. Only the first-nine step (10) uses this:
+     never triggers this, unless it superseded an unfinished archive or
+     restore chain, whose `true` it keeps. Only the first-nine step (10) uses this:
      where the rank would decide, it answers `work_converging` (503, retry
      shortly) until the fan-out finishes. A refusal on other grounds
      (`pro_required`) is not delayed by it. With nine members or fewer, the actor is in
@@ -1605,8 +1606,8 @@ Sneat Work states only its commercial terms. Everything else is a reference:
   prerequisite Uncancel.
 - **Period change:** `card-subscription-changes` REQ scheduled-price-change.
 - **Money movement:** paymentus `wallet-money-movements`.
-- **VAT:** paymentus `vat` REQ automatic-tax-everywhere, pending
-  `automatic-tax-on`. Phase 1 Pro checkout collects no tax ID, so every Pro
+- **VAT:** paymentus `vat` REQ automatic-tax-everywhere, shipped in
+  paymentus `backend/v0.111.0` (`automatic-tax-on`, f256dfb8). Phase 1 Pro checkout collects no tax ID, so every Pro
   buyer pays €11 or €99 with VAT included. Business money references are in
   REQ business-coverage (phase 2).
 - **Event dedup:** Paymentus `processedMessages` and the G7 stale-snapshot
@@ -2464,6 +2465,11 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Given** TeamA, active, has 12 Free members and converged counts
 **When** an admin renames it and, while its fan-out runs (`briefFanout.affectsRank` false), the ninth and tenth members post
 **Then** no post gets `work_converging`: the ninth is allowed and the tenth refused with `free_member_cap`
+
+**Scenario:** a rename during a restore
+**Given** TeamA (12 Free members) is restored, and its fan-out has converged the tenth member but not yet the first nine
+**When** an admin renames it, superseding the restore's chain, and the tenth member posts before the new chain finishes
+**Then** the new `briefFanout` keeps `affectsRank` true and the post is refused with `work_converging`
 
 ### AC: active-space-settings-change
 

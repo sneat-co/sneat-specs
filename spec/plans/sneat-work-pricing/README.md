@@ -589,9 +589,12 @@ approved with the phase 2 storage fields, build:
 **Depends-On:** —
 **Status:** planning
 
-This is owned by the Sneat App checkout lane. Today `SaveCard` collects no
-billing address, so `start.go` refuses new buyers with `tax_unsupported` until
-it lands.
+Owned by the Sneat App checkout lane, and shipped: paymentus
+`backend/v0.111.0` (f256dfb8, "Automatic tax on everywhere; VAT-inclusive
+prices") collects the billing address in `SaveCard` and turns automatic tax
+on. What remains here: the Sneat Work host's paymentus dependency is at
+`backend/v0.111.0` or later, and the Pro checkout price test (feature AC
+pro-checkout-prices) passes in Stripe TEST.
 
 ### Task 18: Paymentus prerequisite: scheduled price change
 
@@ -658,11 +661,13 @@ Build paymentus `space-products` (R32):
   restart from `incomplete`: a subscription Stripe shows `canceled` or
   `incomplete_expired` allows a fresh checkout at once (test: the buyer gets
   the next `ref` before the delayed webhook); one Stripe shows `incomplete`
-  is cancelled only after its first invoice is confirmed void, voided
-  through the existing `stripesubs/void.go` path so a wallet funding coupon
-  (since paymentus `backend/v0.111.0`) is given back once by the
-  `invoice.voided` handling (`OutcomeVoidedReturned`), never by a separate
-  refund (test: a funded first invoice); one Stripe
+  is cancelled only after its first invoice is confirmed void, by
+  `VoidInvoice` with `VoidKey(product, invoice)` (the Stripe call and key of
+  `stripesubs/void.go`, whose task voids only funded invoices), with any
+  wallet give-back (possible only on a trial start's `subscription_cycle`
+  first paid invoice) left to the existing `invoice.voided` handling
+  (`OutcomeVoidedReturned`), never a separate refund (tests: an unfunded
+  open first invoice; a funded one given back once); one Stripe
   shows holding, or whose void fails, is never cancelled and the start
   answers `processing`; the final transaction re-applies the ordered cases
   (tests: payment between the read and the void; a restart that stopped
