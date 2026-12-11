@@ -459,19 +459,25 @@ Free billable work in an ancestor, so no count of theirs is needed there.
   - **A durable marker.** The Facts hook's transaction raises R-C `syncRev`
     (the plan revision). Each completed sync batch advances `syncedRev`, so
     `syncedRev < syncRev` on the user record shows that the sync is unfinished.
-  - **The task.** Before the commit, the hook enqueues a `WorkPlanSync` task
-    named `{uid}-{mode}-{syncRev}`.
+  - **The task.** Before the commit, the hook enqueues an **unnamed**
+    `WorkPlanSync` task that carries the `syncRev` it expects.
     - If the task finds `syncRev` below its own, the transaction is not yet
       committed, or failed. It retries, and exits only once it is older than
       5 minutes. A Firestore transaction cannot commit after 270 seconds, so
       by then the outcome is final.
     - If it finds `syncRev` equal to or above its own, it syncs the current
       plan. A task for an old plan revision therefore does nothing harmful.
+    - Each attempt of a retried transaction enqueues its own task. Only the
+      committed attempt's task finds its revision. The sync is idempotent, so
+      duplicates are harmless. No task name is reused, so Cloud Tasks' name
+      reservation can never block a retry.
   - **Self-healing.** A grant or billable action by the user that sees
-    `syncedRev < syncRev` for more than 10 minutes enqueues an unnamed
-    replacement task. Cloud Tasks keeps a used task name reserved for a while,
-    and the sync is idempotent, so an unnamed duplicate is harmless. A task lost
-    after a commit is replaced this way.
+    `syncedRev < syncRev` for more than 10 minutes enqueues a replacement task.
+    A task lost after a commit is replaced this way.
+
+  Every Sneat Work task follows this pattern: `WorkPlanSync`, `PromoteFree`
+  and `WorkSpaceCleanup`. Each is unnamed, idempotent, and gated by a durable
+  marker in committed state.
   - The `work-plan-sync` queue retries with backoff capped at 60 seconds and no
     attempt limit.
   - An alert on the queue's oldest-task age above 10 minutes pages the
@@ -549,8 +555,6 @@ A host serves exactly one mode: production `live`; staging and the emulator
 a LIVE projection, count, month record or audit key, and the reverse holds too.
 The production home page reads only `users/{uid}` and uses `workPlan.live`.
 
-#### REQ: sponsored-pro-later
-
 Organisation-sponsored Pro (brief §1) is out of scope for both phases (OQ-14).
 
 ### Billable actions and the gate
@@ -598,16 +602,23 @@ write-gate-port):
   with its kind: billable `standup`, `retro`, `list` or `task`; or
   `unbillable`. In a work space, an unregistered operation is refused with
   `operation_unclassified` (fail closed).
-- **Own transactions are not allowed.** Today these write in their own
-  transactions and MUST move onto a guarded runner (verified at `origin/HEAD`,
-  2026-12-11):
-  - listus `ReorderListItem` (`listitem_reorder.go:31`);
-  - listus `item_date_task.go:40`;
-  - scrumus `reorder_task.go:16`;
-  - retrospectus `facade4retrospectus/tx.go:11`;
-  - meetingus `facade4meetingus/db_helpers.go:72`.
+- **Own transactions are not allowed.** Verified at `origin/HEAD`, 2026-12-11:
+  - **listus.** List and item writes use `RunListWorker`, which wraps a
+    `dal4spaceus` runner, except two that open their own transactions:
+    `ReorderListItem` (`listitem_reorder.go:31`) and `item_date_task.go:40`.
+  - **meetingus: no write uses a `dal4spaceus` runner today.** Every standup
+    write (scrumus `add_task`, `add_comment`, `delete_task`,
+    `set_task_completion`, `set_metric`, `thumbup`) runs in meetingus's own
+    `RunMeetingWorker` transaction (`facade4meetingus/db_helpers.go:72`). So
+    do `toggle_timer` and the retro helper. These run in their own
+    `runReadwriteTransaction`:
+    - scrumus `reorder_task`, and `get_scrum`, which writes;
+    - retrospectus `add_retro_item`, `delete_retro_item`, `move_retro_item`
+      and `fix_counts`.
 
-  Core's guard test fails on any such transaction.
+  `RunMeetingWorker` MUST become a guarded runner (through `RunGuardedWrite`),
+  and every other listed transaction MUST move onto one. Core's guard test
+  fails on any such transaction.
 - **Real entry points.** A second guard test calls every classified billable
   route on the Sneat Work host, in a work space, with a gate that refuses.
   It asserts a 403 and **zero writes**. A route that reaches the database
@@ -692,8 +703,11 @@ In a work space, a Free member's billable actions are refused once **more than
     removed in that transaction, which leaves a durable marker: `firstFree`
     has fewer than 9 entries while `counts.free` is above its size.
 - **`PromoteFree`.** Every transaction that changes any member's `counted` or
-  `basis` in S raises R-D `rev.{mode}` (it already writes R-D). The task is
-  named `{spaceID}-{mode}-{rev}`. It:
+  `basis` in S raises R-D `rev.{mode}` (it already writes R-D). A transaction
+  that removes a `firstFree` member enqueues, before its commit, an unnamed
+  `PromoteFree` task carrying the `rev` it writes. If the task finds R-D's
+  `rev` below that, it waits as `WorkPlanSync` does (at most 5 minutes). It
+  then:
   1. reads R-D's `rev`, outside any transaction;
   2. queries R-W for counted Free members ordered by `(joinedAt, uid)`,
      limit 9. The document ID is the `uid`, so ties on `joinedAt` break by ID,
@@ -744,7 +758,8 @@ standup draft, with its mutation ID. It then:
 1. shows the sheet: monthly, yearly, the annual saving, "Not now", and for
    acceptances "switch";
 2. sends the user through the G7 card page, which returns to the same screen;
-3. when `workPlan.{mode}.pro` appears on the user record's live listener,
+3. when `workPlan.{mode}.pro` becomes non-null on the user record's live
+   listener,
    resubmits the operation once, with the same mutation ID.
 
 A failed, abandoned or 3DS-declined checkout leaves the invitation open and the
@@ -1001,12 +1016,16 @@ When Pro stops holding:
   Sneat Work's `work` participant is bounded:
   1. **In the delete transaction**, it deletes the member's R-W and sets R-D
      `deletedAt`, a tombstone. These are 2 writes, whatever the history.
-  2. **Before the commit**, it enqueues a `WorkSpaceCleanup` task named by the
-     space, delayed 5 minutes. A Firestore transaction cannot commit after 270
-     seconds, so the task sees the final outcome:
+  2. **Before the commit**, it enqueues an unnamed `WorkSpaceCleanup` task for
+     the space, delayed 5 minutes. A Firestore transaction cannot commit after
+     270 seconds, so the task sees the final outcome:
      - with the tombstone, it deletes R-E, R-F and R-G in batches of 450, and
        R-D last;
-     - with no tombstone, the deletion failed, and it does nothing.
+     - with no tombstone, that attempt failed, and it does nothing.
+
+     A retried deletion enqueues one task per attempt. The committed attempt's
+     task does the cleanup, and the others find nothing to do. Deletion is
+     idempotent.
 
      A lost task leaves the tombstone. Its records age out by the R-G TTL, and
      an operator can list them by tombstone.
@@ -1130,9 +1149,12 @@ created after deployment gets a ready R-D in its creation transaction. A later
 change to the R-D or R-W shape raises the version and ships with its own
 backfill.
 
-6. **Enforcement.** The gate is deployed with the policy. In production it is
-   routed only after the backfill, Pro checkout (plan task 9) and the upgrade
-   sheet (plan task 12) exist, so that every refusal offers a way forward.
+6. **Enforcement order.** The policy and the gate are deployed and routed in
+   production **before** the fence, and the fence starts only once Pro
+   checkout (plan task 9) and the upgrade sheet (plan task 12) exist. Until a
+   tree is fenced, its spaces carry no `work` marker, so neither the policy nor
+   the gate acts on them. From the fence on they act, and refuse until the
+   space is ready. Every refusal after that therefore offers a way forward.
 
 Sneat Club squads and every other unmarked tree are untouched: no marker and no
 `inheritUpward`.
@@ -1144,7 +1166,8 @@ Sneat Club squads and every other unmarked tree are untouched: no marker and no
 Sneat Work states only its commercial terms. Everything else is a reference:
 
 - **Pro:** G7 `backend/stripesubs`: Start, Terms, Facts, Cancel, card update,
-  hosted invoice, plus the prerequisites Uncancel and reversal facts.
+  hosted invoice, plus the prerequisites Uncancel and Paymentus-decided
+  reversal outcomes (cancellation on a full reversal).
 - **Period change:** `card-subscription-changes` REQ scheduled-price-change.
 - **Money movement:** paymentus `wallet-money-movements`.
 - **VAT:** paymentus `vat` REQ automatic-tax-everywhere, pending
@@ -1257,12 +1280,12 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 ### AC: second-team-needs-pro
 
-**Requirements:** sneat-work-plans#req:free-limit-at-admission
+**Requirements:** sneat-work-plans#req:free-limit-at-admission, sneat-work-plans#req:refusal-response
 
 **Scenario:** accepting a second shared team
 **Given** Ana is Free with counted [Backend]
 **When** she accepts an invitation to Frontend, a sibling with other members
-**Then** the response is 403 `pro_required`, she is not added, and the invitation stays open
+**Then** the response is 403 `pro_required` with Frontend, her active space Backend, the Pro prices from the canonical source and whether Business is on sale; she is not added; and the invitation stays open
 
 ### AC: setup-spaces-free
 
@@ -1311,7 +1334,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 ### AC: sub-team-replaces-parent
 
-**Requirements:** sneat-work-plans#req:counted-memberships
+**Requirements:** sneat-work-plans#req:counted-memberships, sneat-work-plans#req:edge-cases
 
 **Scenario:** restructuring (brief §9)
 **Given** Backend's 5 Free members each have counted [Backend]
@@ -1347,12 +1370,12 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 ### AC: active-space-only
 
-**Requirements:** sneat-work-plans#req:active-space
+**Requirements:** sneat-work-plans#req:active-space, sneat-work-plans#req:billable-gate
 
 **Scenario:** ruling R26
 **Given** 9 Free colleagues in Backend, under Engineering under Acme
 **When** they post standups in Backend, a retro item in Engineering and a list item in Acme
-**Then** the standups are saved, and the retro and list items are refused with `pro_required`, offering Pro and Business
+**Then** the standups are saved, and the retro and list items are refused with `pro_required`, offering Pro, and Business as "coming soon"
 
 ### AC: pro-posts-in-parent
 
@@ -1773,8 +1796,8 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:gate-at-common-write-point
 
 **Scenario:** a reorder cannot bypass the gate
-**Given** Zoe, Free and not a member, on a shared list of 3 items in Backend
-**When** she calls the real list-item reorder endpoint
+**Given** Ana is Free with counted [Backend, Frontend] and active space Backend, so Frontend is paused for her; Frontend has a list of 3 items
+**When** she calls the real list-item reorder endpoint on that list
 **Then** it is refused with `pro_required`; the items keep their original order; and no R-G, R-F or R-E was written. The guard test that calls every classified billable route with a refusing gate passes only when every route writes zero documents
 
 ### AC: grant-during-backfill
@@ -1791,9 +1814,9 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:concurrency-and-convergence
 
 **Scenario:** a stalled plan sync
-**Given** Backend has 10 Free members and Pro member Ben, who joined first; Ben's Pro lapses and the `work-plan-sync` queue is paused for 16 minutes
-**When** the 10th Free member posts during the stall, then Ben posts in Backend, then the queue resumes
-**Then** the oldest-task alert fired after 10 minutes; R-C showed `syncedRev < syncRev`; the 10th member's earlier post was saved with basis `free`; Ben's post converged Backend in its own transaction, evicting the newest member; and after the queue resumes, every space matches the current plan
+**Given** Backend has 10 Free members and Pro member Ben, who joined first; Ben's Pro lapses and his `WorkPlanSync` tasks are held back (emulator task stub) for 16 minutes of simulated time
+**When** the 10th Free member posts during the hold, then Ben posts in Backend, then the tasks are released
+**Then** R-C showed `syncedRev < syncRev` during the hold, and Ben's post enqueued a replacement task; the 10th member's earlier post was saved with basis `free`; Ben's post converged Backend in its own transaction, evicting the newest member; and after release, every space matches the current plan. (The queue's oldest-task alert is checked by plan task 9's monitoring configuration test, not here.)
 
 ### AC: partial-refunds-reach-full
 

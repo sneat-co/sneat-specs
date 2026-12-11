@@ -62,15 +62,17 @@ Task 15 owns this end-to-end test.
    marker) and OQ-9 (the backend's home) block tasks 4 to 9.
 3. **Core, contactus, sneat-go-core and sneat-firebase** (tasks 2 to 5) come
    before the Sneat Work backend (task 6).
-4. **The cutover backfill (task 8)** runs before the gate is routed in
-   production. Routing also waits for Pro checkout (task 9) and the upgrade
-   sheet (task 12), so that every refusal offers a way forward.
+4. **The cutover (task 8)** routes the policy and gate in production, then
+   fences and backfills the approved trees. It waits for Pro checkout (task 9)
+   and the upgrade sheet (task 12), so that every refusal offers a way
+   forward.
 5. **Paymentus prerequisites** (tasks 17 to 20) come before the Pro product
    (task 9):
    - `automatic-tax-on` landed and tagged;
    - scheduled-price-change built;
    - G7 Uncancel;
-   - reversal facts.
+   - reversal outcomes (a fully reversed current payment cancels the
+     subscription).
 
    Catalogue rows are added only after `automatic-tax-on` is tagged (task 10).
 6. **Phase 2 (task 16)** starts only when paymentus `metered-billing` and
@@ -89,7 +91,7 @@ Task 15 owns this end-to-end test.
 Show the founder:
 
 - the core fields (`ancestorSpaceIDs`, `ancestors`, `inheritUpward`, child
-  counters, `inheritedSpaceIDs`) and the core backfill;
+  counters, `inheritedSpaceIDs`, `statusTransition`) and the core backfill;
 - the feature's phase 1 records R-A to R-G, including the audit R-G, its
   24-month TTL and its stored `result`;
 - the indexes, single-field exemptions and collection-group names;
@@ -190,9 +192,13 @@ Every AC runs on the Firestore emulator.
 
 - Register meetingus and listus classifications, and every other module write
   route mounted on the Sneat Work host.
-- Move the module writes that open their own transactions onto guarded
-  runners: listus `listitem_reorder.go` and `item_date_task.go`; scrumus
-  `reorder_task.go`; retrospectus `tx.go`; meetingus `db_helpers.go`.
+- Put every module write on a guarded runner:
+  - meetingus `RunMeetingWorker` calls `RunGuardedWrite`. It carries every
+    standup write, and today no meetingus write uses a `dal4spaceus` runner;
+  - the transactions opened directly move onto a guarded runner: listus
+    `listitem_reorder.go` and `item_date_task.go`; scrumus `reorder_task.go`
+    and `get_scrum.go`; retrospectus `add_retro_item.go`,
+    `delete_retro_item.go`, `move_retro_item.go` and `fix_counts.go`.
 - Register `SpaceDataCleanupParticipant`s for listus and meetingus. Today
   they have none, so `DeleteSpace` refuses every Sneat Work space.
 - Add the guard test that calls every classified billable route with a
@@ -208,12 +214,12 @@ Every AC runs on the Firestore emulator.
 **Status:** planning
 
 1. List the candidates for founder review.
-2. Backfill the approved trees: fence, members, users, ready (feature REQ
+2. Verify the backfill on a production snapshot in the emulator, for legacy
+   Work and non-Work spaces.
+3. Route the policy and the gate in production. This needs Pro checkout
+   (task 9) and the upgrade sheet (task 12). Unmarked spaces are unaffected.
+4. Backfill the approved trees: fence, members, users, ready (feature REQ
    cutover).
-3. Verify legacy Work and non-Work spaces on a production snapshot in the
-   emulator.
-4. Enable routing of the gate. This needs Pro checkout (task 9) and the upgrade
-   sheet (task 12).
 
 ### Task 9: Personal Pro product and lifecycle
 
@@ -224,7 +230,8 @@ Every AC runs on the Firestore emulator.
 
 - The Pro start endpoint, and the G7 hooks writing R-A and R-C per mode.
 - `WorkPlanSync`: idempotent, convergent and batched, with R-C `syncRev` and
-  `syncedRev`, self-healing re-enqueue, and the queue's oldest-task alert.
+  `syncedRev`, self-healing re-enqueue, and the queue's oldest-task alert,
+  with a test of the alert's configuration.
 - `pro` written only while Pro holds; `activeSpaceID` reset on a lapse.
 - No refund state in Sneat Work: reversal outcomes arrive as subscription
   facts (task 20).
@@ -355,7 +362,7 @@ today.
 Add a G7 command that clears cancel-at-period-end, ordered against `Cancel` by
 the sequence metadata.
 
-### Task 20: Paymentus prerequisite: reversal facts
+### Task 20: Paymentus prerequisite: reversal outcomes
 
 **Id:** task-20
 **Verifies:** sneat-work-plans#ac:refund-binds-to-period
