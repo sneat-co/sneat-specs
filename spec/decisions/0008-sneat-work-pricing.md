@@ -57,7 +57,8 @@ The specification is the
   membership is granted (create, accept an invitation, add a member).
   Invitations are never blocked; the check runs at acceptance.
 - **Membership propagates upward (R21).** A member of Backend is automatically
-  a member of Engineering and Acme Ltd. Those inherited memberships never count
+  a member of Engineering and Acme Ltd (read access per R5; member-level writes
+  PROPOSED). Those inherited memberships never count
   toward the Free limit, so a company space can have hundreds of members.
 - **Billable actions.** Standup updates, retro participation, and list and task
   edits (R16, R18). Join, leave and admin actions are unbillable. Billable
@@ -97,8 +98,10 @@ are marked, and a later ruling wins.
    right?"
 4. On lifting the one-level nesting cap before launch: "Yes, prerequisite".
 5. On the direction of inherited access: "I think 'A. Upwards only'". Option A
-   as put to him: a direct member of a team gets inherited access to its
-   parents, and membership of a parent never opens a child.
+   as put to him: a direct member of a team gets inherited read access to its
+   parents, and membership of a parent never opens a child. Whether inherited
+   members may also write in parents (a company-level retro, R17) is PROPOSED in
+   `sneat-work-plans` OQ-24.
 6. "Users can pay for personal Pro account themselfs and can join any number of
    teams. Or business pay per monthly active team - and any number of user can
    be on a team." Modelled on DataTug pricing: Free, Pro €19, Business €199
@@ -173,19 +176,21 @@ whether a product targets businesses or consumers."
 
 ## Declined Alternatives
 
-### Structural leaf-only counting
+### Structural leaf-only counting (proposed to decline, pending OQ-4)
 
 Count a Free user's direct memberships of leaf teams, where "leaf" means
-childless in the organisation tree. It lost on two grounds:
+childless in the organisation tree. This is one literal reading of R21's "1
+team (leaf team)", and the founder has not declined it. The spec proposes
+declining it on two grounds:
 
 - **Restructuring.** A team turns from leaf to parent when anyone adds a
   sub-team, which silently changes a member's status.
 - **A loophole.** Direct memberships of non-leaf spaces would never count, so an
   executive could sit directly in several departments for free.
 
-The adopted rule counts the leaves of the user's *own* membership tree, which
-neither restructuring nor non-leaf placement can change (PROPOSED form,
-`sneat-work-plans` OQ-4).
+The proposed rule counts the leaves of the user's *own* membership tree, which
+neither restructuring nor non-leaf placement can change. If the founder prefers
+the structural reading in OQ-4, this entry moves back into the Decision.
 
 ### Downward inheritance
 
@@ -237,7 +242,9 @@ lost because hundreds of members of a company space do not mean collaboration
 - **Phase 1 limit on large spaces.** Until Business launches, a space with more
   than 9 Free members cannot host Free members' billable actions.
 - **Admins need Pro to set up several teams.** An admin who sets up several
-  unrelated teams needs Pro, or must leave them after setup (R1).
+  sibling or unrelated teams needs Pro (R1). Leaving after setup works only when
+  another direct member remains, since the last member cannot leave a space.
+  A founder setting up her own company's teams is `sneat-work-plans` OQ-23.
 - **Net revenue varies by VAT rate.** The brief accepts this.
 
 ## Observed Consequences

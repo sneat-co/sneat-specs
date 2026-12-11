@@ -236,7 +236,18 @@ The grants covered are:
 
 The check runs in the grant's own transaction through the core admission port
 (REQ admission-policy). It reads only `users/{uid}`, which every grant path
-already reads.
+already reads, and uses these fields of each of the user's space briefs
+(`users/{uid}.spaces[*]`):
+
+- `type` and `modules`, to tell work spaces apart;
+- `status`, to drop archived spaces (OQ-16);
+- `ancestorSpaceIDs`, to drop spaces on another membership's upward path. This
+  field is added by core `space-hierarchy-and-admission`.
+
+Brief `status` can lag behind the space by up to one Cloud Task batch (core
+REQ brief-status-sync). During that lag, a just-archived space may still count
+for a few seconds, which refuses a grant that a retry moments later would
+allow. This is accepted.
 
 These grants are always allowed:
 
@@ -257,6 +268,12 @@ A Free user who is refused can choose "leave {current team} and join
 leave runs first and frees the slot. Leaving keeps all of the user's
 contributions in the old team. Switching has no limit, because a Free user is
 only ever in one counted team at a time.
+
+The last direct member of a space cannot leave it: contactus
+`remove_member.go` refuses with "the last member cannot leave the space; delete
+the space instead". When the user is the only direct member of their current
+team, the switch option is not offered, and the sheet offers Pro only. OQ-23
+covers the case where this blocks a Free founder's onboarding.
 
 ### Pro
 
@@ -287,8 +304,9 @@ keeps room for a later `sponsoredBy` field (OQ-14).
 
 #### REQ: billable-actions
 
-A billable action is one of these writes in a work space, by a direct or
-inherited member (R16, and R18: list and task edits "Billable"):
+A billable action is one of these writes in a work space, by a direct member or,
+PROPOSED (OQ-24), an inherited member (R16, and R18: list and task edits
+"Billable"):
 
 | Kind | Endpoints (current routes, re-verified at plan time) |
 |---|---|
@@ -323,8 +341,11 @@ A billable action by a **Free** actor in a space is refused with
 `free_member_cap` while the space has more than **9 Free members** (R7, R8,
 R18 "All Free members", R19 "Any space with activity").
 
-- **Who counts.** Direct and inherited members, each counted once. Pro members
-  are not counted.
+- **Who counts.** Direct members, plus inherited members (PROPOSED, OQ-25), each
+  counted once. Pro members are not counted. Counting inherited members is an
+  interpretation of R18 "All Free members" and R19 "Any space with activity":
+  the founder's example of hundreds of members in a company space only works
+  that way, since those members are inherited.
 - **Where it applies.** Every work space at every level. Business-covered
   spaces have no cap.
 - **When it is checked.** At the billable action, never at join. A company
@@ -549,7 +570,7 @@ When Pro ends:
 |---|---|
 | Direct membership in a non-leaf unit | REQ counted-memberships: it counts unless it is an ancestor of another direct membership of the user. |
 | Executives and department managers | No special role: placed directly in Engineering, they count it as their team. As inherited members of Acme, they pay nothing for Acme. |
-| Team owners and administrators | Admin actions are unbillable. Creating a second unrelated team adds a counted membership, so it needs Pro (R1). Leaving after setting a team up frees the slot. |
+| Team owners and administrators | Admin actions are unbillable. Creating a second unrelated team adds a counted membership, so it needs Pro (R1). Leaving frees the slot only if another direct member remains, because the last member cannot leave; setting up several sibling teams on Free is OQ-23. |
 | Guests and resource sharing | Core has no guest role. A non-member editing an explicitly shared list does not become a member, so nothing is counted. Their edit is billable for that space (OQ-15). |
 | A team becomes a parent | The user's counted set changes only if the user joins the sub-team, and then the parent stops counting. |
 | Restructuring, merging, moving | Re-parenting and merging are not supported in core. If added, counted sets are recomputed from the new ancestors. |
@@ -591,6 +612,13 @@ is the brief's own wording, which matches R21.
 Keep the page simple: no feature matrix, no enterprise tier, no seat calculator.
 The old ladder (`landings/src/data/pricing.ts` and its `@sneat/astro` original)
 is removed.
+
+#### REQ: home-page-one-read
+
+The sneat.work home page shows the user's plan, their counted team and their
+spaces from `users/{uid}` alone: exactly one Firestore document read (founder
+rule). Every plan field it needs is embedded in that record (R-C). No feature
+in this spec may add a read to the home page.
 
 #### REQ: canonical-pricing-source
 
@@ -998,7 +1026,7 @@ start or lapse costs about 70 R-D writes.
 **When** it is redelivered, or an older snapshot arrives late
 **Then** Paymentus ignores the resend, the stale guard drops the old fact, and R-A, R-C and R-D are unchanged
 
-### AC: home-page-one-read (verifies REQ:pricing-page)
+### AC: home-page-one-read (verifies REQ:home-page-one-read)
 
 **Scenario:** the plan on the home page
 **Given** a signed-in user
@@ -1104,8 +1132,10 @@ Every item is PROPOSED, with a recommendation.
 - **OQ-7.** May a Pro actor act in a space over the cap? Recommendation: yes.
 - **OQ-8.** Who is refused when a space goes over the cap? Recommendation:
   every Free actor in it, with a warning at the grant that pushed it over.
-  Alternative: refuse only the newest Free members, which needs join times per
-  member.
+  Consequence: one extra Free join, or one member's Pro lapsing, stops every
+  Free member of a 9-person team until someone leaves or goes Pro.
+  Alternative: refuse only the Free members beyond the 9 earliest, which needs
+  join times per member and keeps the existing nine working.
 - **OQ-9 (blocks phase 1).** Home of the Sneat Work backend (policy, gate, Pro
   product, limits). sneat-co/sneat-work has none. Recommendation: a new
   `sneat-work/backend` Go module, like `datatug/backend`, wired by sneat-go.
@@ -1135,6 +1165,31 @@ Every item is PROPOSED, with a recommendation.
 - **OQ-22.** Phase 1 consequence: a space with more than 9 Free members cannot
   host Free members' billable actions until Business launches. Recommendation:
   accept, and say so in the FAQ.
+
+- **OQ-23 (blocks phase 1).** A Free founder sets up Acme, then Backend, then
+  Frontend. Frontend is refused, because Backend and Frontend are two counted
+  memberships. She cannot leave Backend while she is its only member, and the
+  sneat.work onboarding path runs into this. Options:
+  - (a) A space whose only direct member is the user does not count for them.
+    When a second direct member joins, the joiner's grant is checked as usual,
+    and the creator is never refused inside someone else's acceptance: if she
+    is then over the limit, her extra teams become suspended for her (as after
+    a downgrade), and she is told. This needs a direct-member count in R-D,
+    read once per direct work space at admission.
+  - (b) Free admins may create child teams without joining them. This needs a
+    core "create without joining", and admin rights over children without
+    membership, which conflicts with R5 (no downward access).
+  - (c) Keep the rule: she deletes or hands over Backend, or goes Pro.
+
+  Recommendation: (a), which matches R14 ("as long as user adds other users only
+  to a team") and keeps third parties unblocked.
+- **OQ-24.** May inherited members perform billable actions in ancestors, such
+  as a retro at company level? R5 ruled on access direction; the founder's R17
+  example ("retros on company level") implies team members take part at
+  company level. Recommendation: yes, member-level writes; never admin.
+- **OQ-25.** Does the 9-Free-member cap count inherited members?
+  Recommendation: yes. R19's company example needs it, and a company space with
+  hundreds of members has almost no direct members.
 
 ---
 *This document follows the https://specscore.md/feature-specification*
