@@ -49,27 +49,34 @@ The specification is the
 |---|---|---|---|
 | Who pays | nobody | the person | the company |
 | Price (VAT included) | €0 | €11/month or €99/year | €33 per active space per month, or €330 per space place per year |
-| Teams | 1 team; its parent spaces are included | any number, in any number of organisations | members of covered spaces are free |
-| Counts toward a space's 9-Free-member cap | yes | no | no cap in covered spaces |
+| Teams | 1 team with others, plus any spaces where they are alone; its parent spaces are included for reading | any number, in any number of organisations | members of covered spaces are free |
+| Billable work (standups, retros, lists, tasks) | only in the one active space (R26) | everywhere they are a member, parents included (R24) | everywhere in covered spaces |
+| Counts toward a space's 9-Free-member cap | yes: the first 9 by join order keep working (R23) | no, and never refused | no cap in covered spaces |
 
-- **Free is one team (R21).** A Free user may be a direct member of one leaf
-  team. Joining or creating a second team needs Pro. The check runs when a
-  membership is granted (create, accept an invitation, add a member).
-  Invitations are never blocked; the check runs at acceptance.
-- **Membership propagates upward (R21).** A member of Backend is automatically
-  a member of Engineering and Acme Ltd (read access per R5; member-level writes
-  PROPOSED). Those inherited memberships never count
-  toward the Free limit, so a company space can have hundreds of members.
+- **Free is one team (R21, R27).** Only a user's lowest direct work-space
+  memberships count. Inherited memberships, and direct memberships of an
+  ancestor of another of their spaces, never count. Joining a second team
+  that has other members needs Pro. The check runs when a membership is
+  granted. Invitations are never blocked; the check runs at acceptance.
+- **Setup spaces are free (R22).** A space whose only direct member is the
+  user does not count, so a Free founder can create Acme, Backend and Frontend.
+  When colleagues join a second of her spaces, she is not refused: the space
+  is paused for her until she goes Pro. The founder ruled this after seeing
+  exactly that trade-off against R1, so it is not reopened.
+- **One active space (R26).** A Free user does billable work only in their one
+  counted team. Their parents' spaces are for reading; posting there needs Pro,
+  or Business for the parent. This narrows R24, which stays in force for Pro and
+  Business.
 - **Billable actions.** Standup updates, retro participation, and list and task
   edits (R16, R18). Join, leave and admin actions are unbillable. Billable
   actions drive three things:
   - **the Business unit:** any work space, at any level, with a billable action
     in the calendar month. Standups in Backend and retros at Acme level in the
     same month bill as 2 units (R17);
-  - **the Free-member cap:** a space where billable actions happen may have at
-    most 9 Free members, counting direct and inherited members, but not Pro
-    members (R7, R8, R18, R19). It is checked at the billable action, never at
-    join;
+  - **the Free-member cap (R7, R8, R23):** when more than 9 Free members count
+    a space, only the first 9 by join order may do billable work there. It is
+    checked at the billable action, never at join, and Pro actors are never
+    refused;
   - **an audit of every billable action, with counters per month (R20).**
 - **Business yearly.** It buys space places in advance at 10 months' price, and
   active spaces beyond them are billed monthly (R10).
@@ -77,11 +84,12 @@ The specification is the
   Paymentus has metered billing (`metered-billing`) and buyer VAT numbers on
   invoices (`buyer-business-billing`) (R11).
 - **Currency and VAT.** EUR only for now (R3). Every advertised price includes
-  VAT (backstage rule `advertised-prices-include-vat`).
+  VAT (backstage rule `advertised-prices-include-vat`). A reverse-charged EU
+  business pays the full advertised amount with €0 VAT (R25).
 - **Old ladder.** Retired in full (R3).
-- **Hierarchy.** Multi-level nesting (company › department › team) is a
-  prerequisite (R4). Access flows upward only (R5). Both are specified in
-  sneat-core-modules `space-hierarchy-and-admission`.
+- **Hierarchy.** Nesting at any depth is a prerequisite (R4). Access flows
+  upward only (R5). Both are specified in sneat-core-modules
+  `space-hierarchy-and-admission`.
 
 ### Founder rulings, verbatim (2026-12-11)
 
@@ -90,7 +98,8 @@ agent's summary of the question it answered. Typos are kept. Superseded rulings
 are marked, and a later ruling wins.
 
 1. Asked whether a Free user who creates a second team uses up the free slot:
-   "Yes, creating a second work team requires a Pro account".
+   "Yes, creating a second work team requires a Pro account". **Refined by
+   R22:** creating a space is free while the user is its only member.
 2. "Let's simplify - membership in any 2nd work space requires Pro account
    regardless of level". **Refined by R21:** spaces reached by upward
    propagation do not count.
@@ -99,9 +108,8 @@ are marked, and a later ruling wins.
 4. On lifting the one-level nesting cap before launch: "Yes, prerequisite".
 5. On the direction of inherited access: "I think 'A. Upwards only'". Option A
    as put to him: a direct member of a team gets inherited read access to its
-   parents, and membership of a parent never opens a child. Whether inherited
-   members may also write in parents (a company-level retro, R17) is PROPOSED in
-   `sneat-work-plans` OQ-24.
+   parents, and membership of a parent never opens a child. Writing in parents was
+   ruled later by R24 and narrowed by R26.
 6. "Users can pay for personal Pro account themselfs and can join any number of
    teams. Or business pay per monthly active team - and any number of user can
    be on a team." Modelled on DataTug pricing: Free, Pro €19, Business €199
@@ -140,6 +148,28 @@ are marked, and a later ruling wins.
     has no Pro account. User can have only 1 team (leaf team). If user added to
     backend and automatically propagated upwards the parent spaces does not
     count."
+22. Asked whether a space where the user is the only member counts toward their
+    one Free team (Ana creating Acme, Backend and Frontend before inviting
+    anyone): "Solo spaces don't count".
+23. Asked who is refused when a space with activity has more than 9 Free
+    members: "Only the newest". The 9 Free members who joined first keep
+    working.
+24. Asked what inherited members may do in parent spaces: "Read and post".
+    **Narrowed by R26:** posting in a parent needs Pro, or Business for the
+    parent.
+25. Asked whether a reverse-charged EU business buyer pays the full listed
+    price: "Yes, full €11". They pay €11.00 with €0.00 VAT, and Sneat Co.
+    keeps the full amount.
+26. Asked: "9 Free colleagues can nest Acme → Engineering → Backend and run
+    standups in Backend, retros in Engineering and lists in Acme, all free.
+    Should Free teams be able to collaborate at more than one level?" The
+    founder answered "Free = one active space". The option he picked read: "A
+    Free group gets one space with billable activity. If Backend runs
+    standups, a company-level retro in Acme needs Pro for those posting, or
+    Business. Matches 'standups on team, retros on company = 2 teams'."
+27. Asked whether Ana, a direct member of the Engineering department and of the
+    Backend team inside it through two explicit invitations, counts one team or
+    two on Free: "One". Only her lowest spaces count.
 
 The fleet VAT principle is from the brief (§3), in the founder's words: "All
 advertised product prices are inclusive of applicable VAT, regardless of
@@ -152,9 +182,8 @@ whether a product targets businesses or consumers."
 - **Business.** The brief listed "Additional paid tiers" as a non-goal. The
   founder introduced Business himself (R6), so it is not a silent addition.
 - **Counting.** The brief counted direct leaf-team memberships. It still does,
-  stated precisely: the leaves of the user's own membership tree, with spaces
-  reached by propagation excluded. This precise form is PROPOSED in
-  `sneat-work-plans` OQ-4.
+  stated precisely by R27: the user's lowest direct memberships, with spaces
+  reached by propagation and setup spaces (R22) excluded.
 
 ## Rationale
 
@@ -162,9 +191,10 @@ whether a product targets businesses or consumers."
   teams and pay nothing while each person is in one team. Money starts when a
   person works across teams (Pro, paid by the person) or when a company wants
   everyone covered (Business, per active space, never per seat).
-- **Propagation keeps hierarchy free.** A team member sees and takes part in
-  their department and company without a second membership counting, so a
-  company structure costs nothing (R14, R21).
+- **Propagation keeps hierarchy free.** A team member sees their department and
+  company without a second membership counting, so a company structure costs
+  nothing (R14, R21, R27). Collaborating at a second level is a second unit of
+  value, paid by Pro or Business (R26), which matches R17.
 - **The cap and Business use billable actions, not membership.** A company space
   with hundreds of inherited members is not billed while nobody collaborates
   there (R16, R19). Billing what happened is decidable at the write and hard to
@@ -176,21 +206,36 @@ whether a product targets businesses or consumers."
 
 ## Declined Alternatives
 
-### Structural leaf-only counting (proposed to decline, pending OQ-4)
+### Structural leaf-only counting
 
 Count a Free user's direct memberships of leaf teams, where "leaf" means
-childless in the organisation tree. This is one literal reading of R21's "1
-team (leaf team)", and the founder has not declined it. The spec proposes
-declining it on two grounds:
+childless in the organisation tree. It is one literal reading of R21's "1 team
+(leaf team)". R27 chose the user's lowest memberships instead. The structural
+reading loses on two grounds:
 
 - **Restructuring.** A team turns from leaf to parent when anyone adds a
   sub-team, which silently changes a member's status.
 - **A loophole.** Direct memberships of non-leaf spaces would never count, so an
   executive could sit directly in several departments for free.
 
-The proposed rule counts the leaves of the user's *own* membership tree, which
-neither restructuring nor non-leaf placement can change. If the founder prefers
-the structural reading in OQ-4, this entry moves back into the Decision.
+The adopted rule counts the user's lowest memberships, which neither
+restructuring nor non-leaf placement can change.
+
+### Free collaboration at every level of the hierarchy
+
+Let inherited Free members post in every ancestor (R24 as first ruled). It lost
+because 9 Free users could run standups, retros and lists at three levels for
+€0 (R26).
+
+### Refusing every Free member of a space over the cap
+
+It lost to R23: the first 9 by join order keep working, so one new joiner never
+stops an existing team.
+
+### Counting setup spaces
+
+Count a space where the user is the only member. It lost to R22: a founder must
+be able to set up her company's spaces before inviting anyone.
 
 ### Downward inheritance
 
@@ -227,11 +272,12 @@ lost because hundreds of members of a company space do not mean collaboration
 - **Old ladder.** The ladder is replaced, the `swork_*` rows and the lifetime
   price are retired, and new EUR rows are added: 1100 monthly, 9900 yearly.
 - **Core platform work comes first.** sneat-core-modules gains:
-  - multi-level nesting;
-  - upward membership propagation;
-  - a child marker;
-  - brief status sync;
-  - an admission port that every membership grant passes through.
+  - unlimited nesting and one-transaction registration;
+  - opt-in upward membership with an allowlist of inherited rights;
+  - child counters and brief status sync;
+  - an admission port that every membership grant, removal and status change
+    passes through;
+  - deletion and archiving of a space by its last member.
 - **Sneat Work gains a backend.** It holds:
   - the admission policy;
   - the billable-action gate;
@@ -239,12 +285,13 @@ lost because hundreds of members of a company space do not mean collaboration
   - the Pro product.
 
   Where that backend lives is an open question.
-- **Phase 1 limit on large spaces.** Until Business launches, a space with more
-  than 9 Free members cannot host Free members' billable actions.
-- **Admins need Pro to set up several teams.** An admin who sets up several
-  sibling or unrelated teams needs Pro (R1). Leaving after setup works only when
-  another direct member remains, since the last member cannot leave a space.
-  A founder setting up her own company's teams is `sneat-work-plans` OQ-23.
+- **Phase 1 limit on large spaces.** Until Business launches, only a space's
+  first 9 Free members by join order can do billable work there.
+- **Admins set up for free, work in one team.** A Free founder can create and
+  manage any number of spaces. Once colleagues join two of them, she works in
+  one and the other is paused for her until she goes Pro (R22, R26).
+- **Paymentus prerequisites.** `automatic-tax-on`, scheduled price changes, G7
+  Uncancel and reversal facts come before the Pro product.
 - **Net revenue varies by VAT rate.** The brief accepts this.
 
 ## Observed Consequences
@@ -254,7 +301,7 @@ None observed yet.
 ## Affected Features
 
 - [`sneat-work-plans`](../features/sneat-work-plans/README.md) (this repo): implements this decision.
-- `space-hierarchy-and-admission` (sneat-core-modules): nesting, upward membership propagation, child marker, brief status sync and the admission port, the prerequisites.
+- `space-hierarchy-and-admission` (sneat-core-modules): nesting, upward membership, child counters, brief status sync and the admission port, the prerequisites.
 - `metered-billing` and `buyer-business-billing` (paymentus): the phase 2 prerequisites.
 - `advertised-prices-include-vat` (backstage rule): the fleet VAT principle.
 

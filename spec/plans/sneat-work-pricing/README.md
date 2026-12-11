@@ -20,13 +20,17 @@ Implements [`sneat-work-plans`](../../features/sneat-work-plans/README.md) and
 
 It spans these repos:
 
-- sneat-co/sneat-core-modules (hierarchy prerequisites);
-- the Sneat Work backend (home is OQ-9 in the feature);
-- github.com/sneat-co/meetingus and sneat-co/listus (the gate at billable
-  writes);
+- sneat-co/sneat-core-modules (hierarchy and admission);
+- sneat-co/contactus (two grant paths, removal, archive_contact);
+- sneat-co/sneat-go-core (the `work` extension registration);
+- sneat-co/sneat-firebase (rules allowlist, indexes, TTL, exemptions);
+- the Sneat Work backend (its home is feature OQ-9);
+- github.com/sneat-co/meetingus and sneat-co/listus (write classification);
 - sneat-co/sneat-go (wiring only);
-- sneat-co/paymentus (catalogue rows; phase 2 metering and business billing);
-- sneat-co/sneat-work (app and pricing page).
+- sneat-co/paymentus (catalogue, G7 prerequisites; phase 2 metering and
+  business billing);
+- sneat-co/sneat-work and sneat-co/sneat-astro (app, pricing page and price
+  contract).
 
 Umbrella: [sneat-co/backstage#898](https://github.com/sneat-co/backstage/issues/898).
 
@@ -45,169 +49,310 @@ reload between steps:
 5. **Pro yearly.** €99.00, VAT included.
 6. **Back in Frontend.** Already a member, without accepting again.
 
-Task 9 owns this end-to-end test.
+Task 15 owns this end-to-end test.
 
-### Ordering
+### Prerequisites and ordering
 
-The order follows the dependencies:
+1. **Founder approval of storage (task 1)** gates every write path, in core and
+   in Sneat Work. It covers core's fields, R-A to R-H (including the audit
+   R-G), the indexes, exemptions and TTL, and the `work` extension.
+2. **Founder answers to the blocking open questions:** feature OQ-1 (the
+   marker) and OQ-9 (the backend's home) block tasks 4 to 9.
+3. **Core, contactus, sneat-go-core and sneat-firebase** (tasks 2 to 5) come
+   before the Sneat Work backend (task 6).
+4. **The cutover backfill (task 8)** runs before the gate is routed in
+   production.
+5. **Paymentus prerequisites** (tasks 17 to 20) come before the Pro product
+   (task 9):
+   - `automatic-tax-on` landed and tagged;
+   - scheduled-price-change built;
+   - G7 Uncancel;
+   - reversal facts.
 
-1. The core hierarchy work comes first, because the gate and Business coverage
-   read ancestors.
-2. The storage approval gates every write path.
-3. The gate is built once, then wired into each action module.
-4. Paymentus catalogue rows wait for the peer's `automatic-tax-on` branch to
-   land, because it makes every row VAT-inclusive.
-5. Phase 2 starts only when paymentus `metered-billing` and
-   `buyer-business-billing` are Stable (ruling R11).
+   Catalogue rows are added only after `automatic-tax-on` is tagged (task 10).
+6. **Phase 2 (task 16)** starts only when paymentus `metered-billing` and
+   `buyer-business-billing` are Stable (R11). The Stripe TEST fixtures
+   (task 14) run early, so Business is designed against real invoices.
 
 ## Tasks
 
-### Task 1: Space hierarchy prerequisites in sneat-core-modules
+### Task 1: Founder approval of every storage layout
 
 **Id:** task-1
-**Verifies:** sneat-work-plans#ac:propagation-never-counts
-**Depends-On:** —
-**Status:** planning
-
-Implement sneat-core-modules `space-hierarchy-and-admission`:
-
-- multi-level nesting and the replay re-link fix;
-- the child marker, and DeleteSpace without its in-transaction query;
-- upward membership propagation;
-- brief status sync;
-- the admission port, with every grant path moved onto it. Two of those paths
-  are in sneat-co/contactus.
-
-### Task 2: Founder approval of the storage layout and the work extension
-
-**Id:** task-2
 **Verifies:** sneat-work-plans#ac:home-page-one-read
 **Depends-On:** —
 **Status:** planning
 
-Show the feature's storage layout (R-A to R-F) and the `work` extension
-registration to the founder. Record the approval verbatim in the feature. No
-write path is built before it.
+Show the founder:
 
-### Task 3: Sneat Work backend: admission policy, gate, audit, counters and limits
+- the core fields (`ancestorSpaceIDs`, `ancestors`, `inheritUpward`, child
+  counters, `inheritedSpaceIDs`) and the core backfill;
+- the feature's R-A to R-H, including the audit R-G and its 24-month TTL;
+- the indexes, single-field exemptions and collection-group names;
+- the `work` extension registration.
+
+Record the approval verbatim in both features. No write path is built before
+it.
+
+### Task 2: Core space hierarchy and admission
+
+**Id:** task-2
+**Verifies:** sneat-work-plans#ac:sub-team-replaces-parent
+**Depends-On:** 1
+**Status:** planning
+
+Implement sneat-core-modules `space-hierarchy-and-admission`:
+
+- unlimited nesting and one-transaction registration;
+- child counters, and DeleteSpace without its in-transaction query;
+- opt-in upward membership and the inherited-rights allowlist;
+- the admission port (prepare before apply), failing closed for marked spaces,
+  plus the removal and status hooks, `SwitchTeam`, last-member delete and
+  archive routes, and the user-record ceiling;
+- `ClaimPersonalInvite` reading before writing;
+- the `WriteClassifier` port in the module space worker;
+- brief sync, and the Club squads backfill (no `inheritUpward`).
+
+### Task 3: contactus grant paths and removals
 
 **Id:** task-3
-**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:second-team-created-needs-pro, sneat-work-plans#ac:company-and-team-free, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:non-work-space-not-counted, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:large-company-retro-refused, sneat-work-plans#ac:quiet-large-space-is-fine, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:counts-follow-grants, sneat-work-plans#ac:audit-and-counters-atomic, sneat-work-plans#ac:replayed-action-counted-once, sneat-work-plans#ac:monthly-counters-report
+**Verifies:** sneat-work-plans#ac:setup-space-solo-again
+**Depends-On:** 2
+**Status:** planning
+
+- Move `EnsureSpaceMember` and `ProvisionPrivateRoleSpace` onto the port.
+- Move `remove_member` onto `RemoveSpaceBrief` and `Removed`.
+- Make `archive_contact` remove a member's membership through the removal
+  function (core OQ-5).
+- Make the guard tests pass.
+
+### Task 4: Register the work extension in sneat-go-core
+
+**Id:** task-4
+**Verifies:** sneat-work-plans#ac:non-work-space-not-counted
+**Depends-On:** 1
+**Status:** planning
+
+- Register `work` in `firestorepolicy`.
+- Add a `SpaceRegistrationProfile` that stamps `work` and `inheritUpward` at
+  creation.
+- Declare the marker, so a host without the policy fails at startup.
+
+### Task 5: Rules, indexes and TTL in sneat-firebase
+
+**Id:** task-5
+**Verifies:** sneat-work-plans#ac:home-page-one-read
 **Depends-On:** 1, 2
 **Status:** planning
 
-Build, as ports:
+- The `isInheritedMember` allowlist, never on contactus, invitus, paymentus or
+  work.
+- The `parentSpaceID` and `ancestorSpaceIDs` indexes.
+- The R-W composites and the collection groups `workSpaceMonths` and
+  `workMemberMonths`.
+- Single-field exemptions on R-F and R-G, and the TTL on R-G `expireAt`.
 
-- the admission policy: counted memberships, the Free limit, and member counts
-  for grants and removals;
-- the billable gate: the work-space rule, the Free-member cap, suspension, and
-  the audit and monthly counters;
-- the limits file.
-
-Each piece has 100% coverage tests, including concurrency tests against the
-Firestore emulator.
-
-### Task 4: Wire the policy and the gate
-
-**Id:** task-4
-**Verifies:** sneat-work-plans#ac:admin-actions-unbillable, sneat-work-plans#ac:invitation-never-blocked
-**Depends-On:** 3
-**Status:** planning
-
-Wire both through sneat-go (wire only):
-
-- the admission policy into the core admission port;
-- the gate into the meetingus scrumus and retrospectus billable endpoints and
-  the listus endpoints, inside their transactions.
-
-Invitation creation and admin paths get no plan check.
-
-### Task 5: Personal Pro product on Paymentus G7
-
-**Id:** task-5
-**Verifies:** sneat-work-plans#ac:pro-across-organisations, sneat-work-plans#ac:pro-checkout-prices, sneat-work-plans#ac:period-change-at-renewal, sneat-work-plans#ac:cancel-keeps-pro-until-period-end, sneat-work-plans#ac:failed-payment-grace, sneat-work-plans#ac:full-refund-ends-pro, sneat-work-plans#ac:fact-replay-no-double-effect
-**Depends-On:** 2, 6
-**Status:** planning
-
-Build the Sneat Work Pro product on stripesubs, following the DataTug Pro
-precedent:
-
-- Start, Terms, Facts and refund hooks;
-- Start.Space set to the Personal Space;
-- R-A and R-B, with the `workPlan.pro` mirror.
-
-### Task 6: Paymentus catalogue rows for EUR Pro, VAT included
+### Task 6: Sneat Work backend: policy, gate, audit and limits
 
 **Id:** task-6
-**Verifies:** sneat-work-plans#ac:prices-from-canonical-source
-**Depends-On:** —
+**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:solo-team-delete, sneat-work-plans#ac:audit-and-counters-atomic, sneat-work-plans#ac:lost-response-retry, sneat-work-plans#ac:conflicting-mutation-id, sneat-work-plans#ac:monthly-totals
+**Depends-On:** 2, 3, 4
 **Status:** planning
 
-Make the catalogue changes:
+In the backend whose home OQ-9 decides, build:
 
-- add `swork_pro_monthly_eur_v2` (1100) and `swork_pro_yearly_eur_v2` (9900);
-- retire `swork_pro_monthly_v1` and the manual lifetime price;
-- separate Sneat Work from `workSuitePlans()`.
+- the admission policy: counted memberships, setup transitions, the active
+  space, R-W, R-D and `firstFree`, `PromoteFree`, the status hook and the
+  `work` cleanup participant;
+- the billable gate, with the classification table, the mutation-ID audit and
+  the monthly counters;
+- the limits file.
 
-This lands after the peer's `automatic-tax-on`.
+Every AC runs on the Firestore emulator.
 
-### Task 7: App upgrade experience and downgrade
+### Task 7: Wire the policy and gate; classify every write route
 
 **Id:** task-7
-**Verifies:** sneat-work-plans#ac:upgrade-resumes-acceptance, sneat-work-plans#ac:abandoned-upgrade-keeps-invitation, sneat-work-plans#ac:sheet-not-repeated, sneat-work-plans#ac:switch-team, sneat-work-plans#ac:downgrade-suspends-without-removal
-**Depends-On:** 4, 5
-**Status:** planning
-
-Build in the app:
-
-- the refusal sheet, with the switch-team option;
-- the refused operation kept, and resumed after checkout;
-- the inline notice after "Not now";
-- the past-due banner;
-- the suspended-team notice;
-- the home-page plan line.
-
-### Task 8: Pricing page and old ladder removal
-
-**Id:** task-8
-**Verifies:** sneat-work-plans#ac:pricing-page-content
+**Verifies:** sneat-work-plans#ac:unclassified-route-refused, sneat-work-plans#ac:shared-list-non-member, sneat-work-plans#ac:non-work-space-not-counted, sneat-work-plans#ac:admin-actions-unbillable
 **Depends-On:** 6
 **Status:** planning
 
-Build sneat.work `/en/pricing/` from the canonical sources. Remove the old
-ladder from `landings/src/data/pricing.ts`, from its `@sneat/astro` original,
-and from the team page.
+- Register meetingus and listus classifications, and every other module write
+  route mounted on the Sneat Work host.
+- Wire the policy and gate through sneat-go (wire only).
+- Add the route-classification guard test.
 
-### Task 9: Journey end-to-end in Stripe TEST
+### Task 8: Cutover backfill of existing Work spaces
+
+**Id:** task-8
+**Verifies:** sneat-work-plans#ac:uninitialized-space-refused, sneat-work-plans#ac:cutover-leaves-club-untouched
+**Depends-On:** 5, 7
+**Status:** planning
+
+1. List the candidates for founder review.
+2. Backfill the approved trees.
+3. Verify legacy Work and non-Work spaces on a production snapshot in the
+   emulator.
+4. Enable routing of the gate.
+
+### Task 9: Personal Pro product and lifecycle
 
 **Id:** task-9
-**Verifies:** sneat-work-plans#ac:upgrade-resumes-acceptance
-**Depends-On:** 7, 8
+**Verifies:** sneat-work-plans#ac:pro-across-organisations, sneat-work-plans#ac:pro-checkout-prices, sneat-work-plans#ac:period-change-at-renewal, sneat-work-plans#ac:cancel-keeps-pro-until-period-end, sneat-work-plans#ac:undo-cancel, sneat-work-plans#ac:failed-payment-grace, sneat-work-plans#ac:refund-binds-to-period, sneat-work-plans#ac:stale-fact-for-old-subscription, sneat-work-plans#ac:fact-replay-no-double-effect, sneat-work-plans#ac:test-live-isolated, sneat-work-plans#ac:grant-races-lapse, sneat-work-plans#ac:plan-sync-idempotent, sneat-work-plans#ac:lapse-takes-join-order-place, sneat-work-plans#ac:concurrent-first-actions-after-downgrade
+**Depends-On:** 6, 10, 17, 18, 19, 20
 **Status:** planning
 
-Run the whole-journey browser test described under Approach, then a LIVE smoke
-test with one real Pro purchase and its refund.
+- The Pro start endpoint, and the G7 hooks writing R-A and R-C per mode.
+- `WorkPlanSync`: idempotent, convergent and batched.
+- Reversal facts bound to the service period.
+- Cancel and Uncancel.
+- Stripe TEST runs for every lifecycle AC.
 
-### Task 10: Phase 2: Business
+### Task 10: Paymentus catalogue rows
 
 **Id:** task-10
-**Verifies:** sneat-work-plans#ac:business-two-units, sneat-work-plans#ac:business-covered-not-counted
-**Depends-On:** 9
+**Verifies:** sneat-work-plans#ac:pro-checkout-prices
+**Depends-On:** 17
 **Status:** planning
 
-Build Business once paymentus `metered-billing` and `buyer-business-billing`
-are Stable:
+Only after paymentus `automatic-tax-on` has landed and been tagged:
+
+- Mark `swork_pro_monthly_v1`, `swork_team_monthly_v1` and
+  `swork_company_seat_monthly_v1` `Historical: true`.
+- Move chatwright.dev's `SiteSpec` off `workSuitePlans()`.
+- Add the EUR VAT-inclusive Pro rows.
+
+### Task 11: Price contract
+
+**Id:** task-11
+**Verifies:** sneat-work-plans#ac:price-contract-verified
+**Depends-On:** 6, 10
+**Status:** planning
+
+Generate `pricing.contract.json` from the Paymentus catalogue package and the
+limits file, and add the CI test that fails on drift.
+
+### Task 12: App experience
+
+**Id:** task-12
+**Verifies:** sneat-work-plans#ac:switch-team, sneat-work-plans#ac:switch-team-rolls-back, sneat-work-plans#ac:upgrade-resumes-acceptance, sneat-work-plans#ac:upgrade-resumes-draft, sneat-work-plans#ac:abandoned-upgrade-keeps-invitation, sneat-work-plans#ac:sheet-not-repeated, sneat-work-plans#ac:home-page-one-read
+**Depends-On:** 7, 9
+**Status:** planning
+
+- The refusal sheet, with switch through `SwitchTeam`.
+- Intent kept with its mutation ID, and resumed after checkout.
+- Paused and setting-up states, and the home summary (1 read, including rules
+  reads).
+- The dunning banner and "Pro until".
+
+### Task 13: Pricing page
+
+**Id:** task-13
+**Verifies:** sneat-work-plans#ac:pricing-page-content
+**Depends-On:** 11
+**Status:** planning
+
+Build `/en/pricing/` from `pricing.contract.json`, and remove the old ladder in
+sneat-work and `@sneat/astro`.
+
+### Task 14: Stripe TEST invoice fixtures
+
+**Id:** task-14
+**Verifies:** sneat-work-plans#ac:pro-checkout-prices
+**Depends-On:** —
+**Status:** planning
+
+Early experiments, saved as acceptance fixtures (invoice lines, VAT lines,
+legends and dates):
+
+- one finalized reverse-charge invoice;
+- one operator-exempt invoice;
+- one annual prepaid subscription with a monthly overage invoice.
+
+They prove the €11 totals (paymentus `buyer-business-billing`) and the phase 2
+billing shape.
+
+### Task 15: End-to-end journey and LIVE smoke test
+
+**Id:** task-15
+**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:upgrade-resumes-acceptance
+**Depends-On:** 8, 12, 13
+**Status:** planning
+
+- Run the whole-journey browser test described under Approach.
+- Then run a LIVE smoke test with one real Pro purchase and its refund.
+
+### Task 16: Phase 2: Business
+
+**Id:** task-16
+**Verifies:** sneat-work-plans#ac:business-two-units, sneat-work-plans#ac:business-covered-not-counted, sneat-work-plans#ac:mid-month-business-purchase, sneat-work-plans#ac:pro-only-activity-billed
+**Depends-On:** 14, 15
+**Status:** planning
+
+Once paymentus `metered-billing` and `buyer-business-billing` are Stable,
+build:
 
 - R-H;
-- the coverage step in the gate;
-- usage reports;
+- `CoverageSync`;
+- the gate's billing-scope step and usage reports;
 - the company checkout;
 - the Business pricing on the page.
 
+### Task 17: Paymentus prerequisite: automatic-tax-on landed and tagged
+
+**Id:** task-17
+**Verifies:** sneat-work-plans#ac:pro-checkout-prices
+**Depends-On:** —
+**Status:** planning
+
+This is owned by the Sneat App checkout lane. Today `SaveCard` collects no
+billing address, so `start.go` refuses new buyers with `tax_unsupported` until
+it lands.
+
+### Task 18: Paymentus prerequisite: scheduled price change
+
+**Id:** task-18
+**Verifies:** sneat-work-plans#ac:period-change-at-renewal
+**Depends-On:** 17
+**Status:** planning
+
+Implement `card-subscription-changes` REQ scheduled-price-change: a period
+switch at renewal, in both directions. `ChangePrice` refuses interval changes
+today.
+
+### Task 19: Paymentus prerequisite: G7 Uncancel
+
+**Id:** task-19
+**Verifies:** sneat-work-plans#ac:undo-cancel
+**Depends-On:** —
+**Status:** planning
+
+Add a G7 command that clears cancel-at-period-end, ordered against `Cancel` by
+the sequence metadata.
+
+### Task 20: Paymentus prerequisite: reversal facts
+
+**Id:** task-20
+**Verifies:** sneat-work-plans#ac:refund-binds-to-period
+**Depends-On:** —
+**Status:** planning
+
+- Deliver refund and dispute outcomes to a product's G7 hook, with the payment,
+  the invoice and its service period.
+- On a full refund or lost dispute of the current period, Paymentus cancels the
+  subscription.
+
 ## Open Questions
 
-The product questions are listed in the feature (OQ-1 to OQ-22). OQ-1, OQ-4 and OQ-9
-block tasks 3 to 5.
+Phase 1 is blocked by:
+
+- the founder's storage approval (task 1);
+- feature OQ-1 (the marker);
+- feature OQ-9 (the backend's home);
+- core OQ-5 (archive_contact removes membership).
+
+The other feature OQs have recommendations that tasks follow unless the founder
+rules otherwise.
 
 ---
 *This document follows the https://specscore.md/plan-specification*
