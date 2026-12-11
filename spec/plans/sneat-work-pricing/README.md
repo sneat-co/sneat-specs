@@ -667,7 +667,9 @@ Build paymentus `space-products` (R32):
   the command clears it on Stripe's confirmed create failure; a rerun looks
   the subscription up with `FindSubscription` before creating (tests: a
   deletion at each of the command's pauses; a rerun after a lost create
-  response, past the idempotency window, binds the existing subscription); fact application reads the
+  response, past the idempotency window, binds the existing subscription;
+  a rerun after a confirmed failure, its cleanup and the space's deletion
+  stops without creating); fact application reads the
   entitlement space and skips a deleted one (test: a delayed fact, ended
   and holding, after a successful deletion);
 - the start, with its cases in the spec's order (a `pending` before an
@@ -853,7 +855,10 @@ Tests, with fakes for both sinks and an injected clock:
 - a committed December action retried in January is a replay: no January
   row, `activeMonths` unchanged;
 - the report: a pending December message blocks December while a
-  January-only backlog does not; a row sampled at 23:59:59 on 31 December
+  January-only backlog does not; with that message the space's first
+  December action, Pub/Sub's acceptance lets `activeMonths` gain December
+  while BigQuery is still empty, the report stays incomplete, and the
+  delivery then puts the space in December's report; a row sampled at 23:59:59 on 31 December
   and published on 1 January blocks December while pending; an empty
   subscription counts as drained; a December row dead-lettered in January
   blocks December; a dead-letter message from December

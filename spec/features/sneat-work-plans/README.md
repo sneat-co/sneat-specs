@@ -1187,11 +1187,14 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   midnight is December's.
 - **A retry across midnight.** A December attempt that wrote its row and
   failed to commit, retried and committed in January, leaves rows in both
-  months, so each month's report counts the action. (A December action that
-  committed and is retried in January is a replay and writes no January
-  row.) Billing is per `(space, month)`
-  and confirmed against `activeMonths`, so nothing is charged wrongly; at
-  most December's action count is one higher.
+  months in the base table. January is confirmed by the committing attempt
+  (it is in `activeMonths`). December's row is a phantom: if it was the
+  space's only December activity, December is not in `activeMonths` and the
+  report excludes the space for December; otherwise it can raise
+  December's action count by one. (A December action that committed and is
+  retried in January is a replay and writes no January row.) Billing is per
+  `(space, month)` and confirmed against `activeMonths`, so nothing is
+  charged wrongly.
 - **Refused actions** get no row. Logging them with `outcome:"refused"` is
   not recommended: refusals are already visible in logs and the gate's
   metrics, and a billing table should hold only billable rows.
@@ -1209,7 +1212,8 @@ every retry, and refused with 400 when missing.
   `action_id`, where `i` is the item's index in the request, 16 base62 characters (about 95 bits) for every new item
   and list, so two distinct intents never collide in practice. Existing items keep their IDs. The
   actor is part of the derivation, so two users can never collide.
-- **Replay.** A retried create finds its items already present, changes
+- **Replay.** A retried create that still passes the current gate (core
+  steps; see "On a replay") finds its items already present, changes
   nothing, returns the same IDs, and reports a replay to the runner (core
   REQ write-gate-port), so the gate writes no activity and no audit row.
   A retry of an attempt that never committed is not a replay: it is applied
@@ -2098,7 +2102,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:monthly-activity
 
 **Scenario:** a retry after a lost response
-**Given** a list-item create with mutation ID m1 committed and created item `i1`, but the response was lost
+**Given** a list-item create with mutation ID m1 committed and created item `i1`, but the response was lost, and the space is still active and the actor still allowed
 **When** the client retries with m1 and the same payload
 **Then** the item ID is derived from m1, so the worker finds `i1` already in the list, adds nothing and reports a replay; the response carries `i1`; R-D is unchanged and no audit row is written
 
