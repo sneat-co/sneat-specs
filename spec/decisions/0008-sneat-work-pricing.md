@@ -383,10 +383,10 @@ lost because hundreds of members of a company space do not mean collaboration
 - **Sneat Work gains a backend.** It holds:
   - the admission policy;
   - the billable-action gate;
-  - the monthly activity record and the BigQuery audit;
+  - R-D `activeMonths` and the BigQuery audit;
   - the Pro product.
 
-  Where that backend lives is an open question.
+  It lives in `sneat-work/backend` (R29).
 - **Phase 1 limit on large spaces.** Until Business launches, only a space's
   first 9 Free members by join order can do billable work there.
 - **Admins set up for free, work in one team.** A Free founder can create and

@@ -34,15 +34,16 @@ This feature specifies:
   billable work, downgrade and the home page;
 - the admission policy that runs at every membership grant, removal and status
   change;
-- the billable-action gate at the common module write point, with one
-  activity record per space and month (R42);
+- the billable-action gate at the common module write point, with the
+  space's active months on R-D (R46) and an audit row per action in BigQuery
+  (R43 to R45, R49);
 - the Pro lifecycle bound to the subscription, its period and its payments;
 - TEST and LIVE isolation;
 - the cutover of existing spaces, the storage proposal, the pricing page and
   its price contract.
 
 Paymentus does all the money. The rulings are in
-[decision 0008](../../decisions/0008-sneat-work-pricing.md) (R1 to R27). The
+[decision 0008](../../decisions/0008-sneat-work-pricing.md) (R1 to R50). The
 platform prerequisite is sneat-core-modules `space-hierarchy-and-admission`.
 Umbrella: [sneat-co/backstage#898](https://github.com/sneat-co/backstage/issues/898).
 
@@ -395,6 +396,13 @@ changes and the user keeps their team.
 When the current team is solo (it doesn't count), the sheet never offers a
 switch, because acceptance is not refused.
 
+**Leaving the old tree.** In an `inheritUpward` tree, the switch also leaves
+each ancestor of the current team that is not the new team, not an ancestor
+of it, and not an ancestor of another of the user's memberships (core REQ
+switch-team). Otherwise leaving Backend would keep Engineering, which would
+then count and refuse the switch to Globex › Data. The sheet names those
+spaces ("Leave Backend, Engineering and Acme and join Data").
+
 #### REQ: admission-policy
 
 Sneat Work registers the core admission policy and the core write gate for the
@@ -413,28 +421,42 @@ only decides and returns Work's own record updates.
   - **Reads:** the user record (read by core already) and the user's plan
     record (R-C); the entitlement E, by `entitlementSpaceID`; S's record (read
     by core, with its `ancestorSpaceIDs`), S's R-D and the user's R-W in S;
-    the R-D and R-W of every space whose counted state changes, and the
-    creator's on a setup transition. **For a Free user**, also the space
-    records of their candidate memberships and archived briefs, to correct for
-    an unfinished archive or restore (typically 1 to 2 reads).
+    the R-D and R-W of every space whose counted state changes. **On a setup
+    transition** (REQ setup-spaces), also the existing member C's user record
+    (briefs, for C's counted set), C's plan record, C's E (C's basis) and
+    C's R-W, and for a Free C the space records of C's candidate and archived
+    briefs. **For a Free user**, also the space records of their candidate
+    memberships and archived briefs, to correct for an unfinished archive or
+    restore (typically 1 to 2 reads).
+  - **One view per grant.** A grant and its propagated grants (core REQ
+    upward-membership) run in one transaction: core prepares the direct
+    grant, then each ancestor upward, each `Admit` reading through the same
+    transaction view, so it sees the updates the earlier ones prepared (for
+    example S already removed from C's `soloSpaceIDs`). Updates to the same
+    document are merged into one write.
   - **Unfinished status transitions.** Where a space record's `status` differs
     from the user's brief, `Admit` decides on the corrected view, in memory.
-    A refusal writes nothing; the fan-out persists the correction. An allowed
-    grant persists it with the grant.
+    Neither a refusal nor an allowed grant persists the correction: only the
+    fan-out writes the brief's `status`, together with `StatusChanged`'s
+    updates. The grant writes the R-W and R-D of spaces whose counted state
+    its own decision changes.
   - **Writes on allow:** the plan record (`activeSpaceID`, `soloSpaceIDs`),
     the R-W (`joinedAt` = now, `counted`, `basis` from E), and S's R-D (counts
     and the Free-member index); plus the R-W and R-D of each space whose
     counted state changed.
 - **`Removed`.** It reads by ID, before any write: S's R-D and the leaver's R-W
-  and plan record; on shared→solo, the remaining member's plan record and R-W;
-  the R-D and R-W of every space that becomes counted again. It decreases S's
+  and plan record; on shared→solo, the remaining member's user record, plan
+  record, E and R-W; the R-D and R-W of every space that becomes counted
+  again, and the E of the user for whom it does (its basis). It decreases S's
   counts by the leaver's **recorded** basis. On space deletion, the `work`
   cleanup participant deletes S's R-W and R-D (REQ archive-and-restore).
 - **`StatusChanged(member)`**, in core's fan-out (core REQ status-hook).
   Archive: S stops being a candidate, and its parent may count again. Restore:
   S is a candidate again, with its basis re-derived; a Free member with more
-  than one counted membership has S paused (REQ active-space). A member already
-  matching is skipped. It never refuses.
+  than one counted membership has S paused (REQ active-space). A member
+  whose R-W in S already matches the corrected state (`counted` and
+  `basis`) is skipped; the brief's `status` alone never decides the skip. It
+  never refuses.
 
 #### REQ: concurrency-and-convergence
 
@@ -513,11 +535,16 @@ the period-change offer (REQ lifecycle-period-change). E's
 is unfinished, so the sheet never depends on Pro holding.
 
 **Work's projection.** Paymentus calls Sneat Work's entitlement-changed hook,
-in the transaction that writes E. The hook raises the plan record's
-`sync.rev`, resets `activeSpaceID` on a lapse (REQ active-space), and enqueues
-`WorkPlanSync` (REQ concurrency-and-convergence). Each user's plan record keeps
-`entitlementSpaceID`, the Personal Space where E lives, so the gate addresses E
-without reading the user record.
+in the transaction that writes E, with the entitlement space ID, the product
+ID, and E before and after (paymentus REQ change-hook). The hook upserts the
+payer's plan record (R-C): it sets `entitlementSpaceID` to the entitlement
+space, so a user who bought Pro before joining any work space, or who had no
+Personal Space when R-C was created, is found. When whether E holds changes,
+it also raises `sync.rev`, resets `activeSpaceID` on a lapse (REQ
+active-space), and enqueues `WorkPlanSync` (REQ concurrency-and-convergence);
+a renewal, a scheduled switch or a cancel-at-period-end changes nothing in
+Work. `entitlementSpaceID` is `""` until E is first written: the gate, `Admit`
+and the home page then skip the E read, because E cannot exist.
 
 **LIVE checkout opens only after the cutover.** In production, Sneat Work's Pro
 start is switched off by configuration until the cutover's verification passes
@@ -646,14 +673,19 @@ Every billable action in a work space passes the gate, inside the write's own
 transaction, server-side, with no client value deciding the outcome. All its
 reads happen in `PrepareWrite`, before any write.
 
+**Unbillable operations** (REQ gate-at-common-write-point) are allowed at
+once, before any gate read: no mutation ID is required, and the gate writes
+and publishes nothing. Steps 1 to 3 below need only the space record and are
+checked before the reads.
+
 **Reads.** The runner has already read the space, including its `status` and
 `ancestorSpaceIDs`. Each later read depends on the one before, so the gate
 reads in up to four rounds, all in `PrepareWrite`, before any write:
 
 1. `GetMulti` of 3 documents: the actor's plan record (R-C), S's R-D and the
    actor's R-W in S;
-2. the entitlement E, at R-C's `entitlementSpaceID`. If E holds, reading
-   stops here;
+2. the entitlement E, at R-C's `entitlementSpaceID`, skipped when that is
+   `""` (no E exists). If E holds, reading stops here;
 3. **a Free actor only:** the user record (briefs, for the counted set);
 4. **a Free actor only:** `GetMulti` of the space records of their
    candidate memberships other than S and of their archived work-space
@@ -862,7 +894,8 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   `DATE()` defaults to UTC. An action at 23:59:59 UTC on 31 December is in
   December on both sides, whatever the user's or the server's time zone.
 - **The dedup view.** `billable_actions_dedup` keeps one row per `action_id`,
-  the earliest, and adds `month` = `DATE_TRUNC(DATE(occurred_at), MONTH)`,
+  the latest (as `ai_telemetry.events_dedup` does: the last attempt is the
+  one most likely to have committed), and adds `month` = `DATE_TRUNC(DATE(occurred_at), MONTH)`,
   computed, not stored. It is for ad-hoc reads only: a filter applied
   outside the view cannot prune partitions, because the dedup's window
   function sits between them, so a query through it scans the whole table.
@@ -877,7 +910,7 @@ and kept 24 months by partition expiry (R50; former OQ-21).
     FROM `sneat_work.billable_actions`
     WHERE occurred_at >= TIMESTAMP('2026-12-01 00:00:00+00')
       AND occurred_at <  TIMESTAMP('2027-01-01 00:00:00+00')
-    QUALIFY ROW_NUMBER() OVER (PARTITION BY action_id ORDER BY occurred_at) = 1
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY action_id ORDER BY occurred_at DESC) = 1
   )
   SELECT space_id, COUNT(DISTINCT user_id) AS people, COUNT(*) AS actions
   FROM december
@@ -1256,10 +1289,12 @@ Sneat Work's record, which R32 rules out. Firestore rules authorise both from
 the path and the document itself, so neither adds a rules `get`: R-C by the
 `uid` in its path; E by `plan.payerUserID` or, for a pending-only checkout,
 `pending.payerUserID` (read with defaults, so a missing `plan` does not deny
-the read). A Free user who never started a checkout has no E: the read of
-an absent E is allowed (`resource == null`), returns nothing, and shows no
-Pro label. It reveals only that no product record exists at a path the
-reader already knows.
+the read). The client reads E only when R-C's `entitlementSpaceID` is set:
+a Free user who never started a checkout has none, so the labels cost 1
+read. An absent E is never readable without a rules check, so no one can
+probe which spaces hold a product. One rare case costs 1 rules `get`: after
+a first checkout that failed (no `plan`, no `pending`), E is read as a
+member of the entitlement space.
 
 **Parent names.** Briefs carry only `parentSpaceID` (R33, R34). The list shows
 a team's parent chain ("Backend · Engineering · Acme") only where those
@@ -1465,7 +1500,9 @@ task 1); phase 2 fields are approved with plan task 16.
 **Indexes and exemptions** (deployed by plan task 5):
 
 - **None new.** Every Work record is read by ID.
-- **Exemptions:** `freeMembers.*` of R-D. No TTL.
+- **Exemptions:** field `freeMembers` on collection group `ext` (R-D is
+  `spaces/{S}/ext/work`), with no indexes, which also covers its per-user
+  keys. No TTL.
 
 ### Reads and writes per operation (honest counts)
 
@@ -1476,17 +1513,17 @@ apart from document writes.
 | Operation | Reads (by ID, in the transaction) | Writes | Tasks |
 |---|---|---|---|
 | Home page | 1 for the spaces list; +2 for plan labels (R-C, E) | 0 | 0 |
-| Grant into a work space (accept, add, SSO) | user and space (core, today), then **+4**: R-C, E, S's R-D, the user's R-W. **Free user:** +1 to 2 space records (status correction). **+2 per space whose counted state changes** (its R-D and R-W), and on a setup transition the creator's R-C (+1). Core's propagation adds its own reads per ancestor (core REQ upward-membership) | **+3**: R-C, R-W, R-D. **+1 R-W per propagated ancestor** (counted false). **+2 per space whose counted state changes**. **+1** creator's R-C on a setup transition | 0 |
-| Create a space | + parent, by core | R-D + the creator's R-W + R-C (`soloSpaceIDs`), with the space (**+3**) | 0 |
+| Grant into a work space (accept, add, SSO) | user and space (core, today), then **+4**: R-C, E, S's R-D, the user's R-W. **Free user:** +1 to 2 space records (status correction). **+2 per space whose counted state changes** (its R-D and R-W), and on a setup transition the creator's user record, R-C, E and R-W (+4; +k space records for a Free creator). Core's propagation adds its own reads per ancestor (core REQ upward-membership) | **+3**: R-C, R-W, R-D. **+1 R-W per propagated ancestor** (counted false). **+2 per space whose counted state changes**. **+1** creator's R-C on a setup transition | 0 |
+| Create a space | + parent, by core; **+1** the creator's R-C | R-D + the creator's R-W + R-C (`soloSpaceIDs`), with the space (**+3**) | 0 |
 | Refused grant | as above, up to the refusal | 0 | 0 |
-| Removal | **+3**: R-C, S's R-D, the leaver's R-W. **+2** on shared→solo (the remaining member's R-C and R-W). **+2 per space that becomes counted again** | **+3**: R-C, R-D, the R-W delete. **+2** on shared→solo. **+2 per space that becomes counted again** | 0 |
+| Removal | **+3**: R-C, S's R-D, the leaver's R-W. **+4** on shared→solo (the remaining member's user record, R-C, E and R-W). **+1** E of the user for whom a space becomes counted again. **+2 per space that becomes counted again** | **+3**: R-C, R-D, the R-W delete. **+2** on shared→solo. **+2 per space that becomes counted again** | 0 |
 | Billable action, Pro actor | **+4**: R-C, R-D, R-W, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **0**; **+1** (R-D `activeMonths`) on S's first action of the month. **+2** on an actor correction (R-W, R-D). **1** Pub/Sub publish (a BigQuery row) per attempt, before the commit; on failover, **+1** direct BigQuery write | 0 |
 | Billable action, Free actor | **+5**: as Pro, plus the user record; **+k** space records (status correction), typically 1 to 2, one per other candidate or archived work-space brief; 4 read rounds. **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or retried | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
 | Pro fact (Paymentus) | Paymentus: E and its own; the hook: R-C (**+1**) | Paymentus: E; the hook: R-C (**+1**) | 1 `WorkPlanSync` |
-| `WorkPlanSync` batch of 200 spaces | **402**: the user, E, and each space's R-W and R-D | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
+| `WorkPlanSync` batch of 200 spaces | **403**: R-C, the user, E, and each space's R-W and R-D | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
 | Archive or restore (core fan-out) | per member: R-C, E and the R-W and R-D of each space whose counted state changes | per member: R-W and R-D of each changed space; R-C when the active space changes | core's chain |
-| Delete the last member's space | R-D and R-W | 2 (R-W and R-D deleted) | 0 |
+| Delete the last member's space | R-D, R-W and the member's R-C | 3 (R-W and R-D deleted; R-C without S in `soloSpaceIDs` or `activeSpaceID`) | 0 |
 | Cutover pass (about 30 spaces, a few hundred users) | per space: its members' user records and contacts, and E per user; the verify pass reads the same again, per run | per space: marker, R-D, one R-W per member; per user: R-C | 0 |
 
 **Large cases:**
@@ -1498,7 +1535,7 @@ apart from document writes.
   and Firestore sustains about 1 write per second per document. Measure before
   sharding (OQ-20).
 - **A Pro user in 200 counted spaces** lapses: 1 hook write, then 1 sync batch
-  of 402 reads and up to 401 writes.
+  of 403 reads and up to 401 writes.
 
 **Approved by:** founder, 2026-12-11, "Approve layout" (R50).
 
@@ -1621,7 +1658,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** R24 with Pro
 **Given** Ben holds Pro and is a member of Platform under Acme
 **When** he adds a retro item at Acme level
-**Then** it is saved with basis `pro`, and Acme has a month record for this month
+**Then** it is saved with basis `pro`, and Acme's R-D `activeMonths` holds this month
 
 ### AC: pro-across-organisations
 
@@ -1657,7 +1694,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** shared resources
 **Given** a list in Backend shared with Zoe, a Free user who is not a member
 **When** Zoe edits it
-**Then** the edit is refused with `pro_required`; after Zoe goes Pro it is saved, and the month is in Backend's R-D `activeMonths`
+**Then** the edit is refused with `pro_required`; after Zoe goes Pro (her R-C, created by the entitlement-changed hook, holds `entitlementSpaceID`) it is saved, and the month is in Backend's R-D `activeMonths`
 
 ### AC: unclassified-route-refused
 

@@ -146,8 +146,22 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 - the maintenance pass for the product's cutover job, scoped to the named
   roots (core AC cutover-job-passes-maintenance);
 - the deferred cleanup outcome;
-- `SwitchTeam` preparing removal and grant against one in-memory view;
-- the Club squads backfill (no `inheritUpward`).
+- `SwitchTeam` preparing removal and grant against one in-memory view,
+  leaving the old tree's ancestors that the user no longer needs (core AC
+  switch-leaves-old-ancestors);
+- a grant and its propagated grants prepared through one transaction view,
+  child first, with merged writes and no brief-status writes (core AC
+  grant-with-propagation-one-view);
+- the descendants-first rule in the removal function for leaving, admin
+  removal and contact archive (core AC admin-removal-descendants-first);
+- re-parenting stays refused (core AC re-parenting-refused), and the
+  ancestor-rename task chain for descendant `ancestors` titles (core AC
+  ancestor-rename-updates-titles);
+- the backfill of hierarchy fields (`ancestorSpaceIDs`, `ancestors`, child
+  counters) on **every** existing child space (`parentSpaceID` set), Club
+  squads and Work trees alike, with no `inheritUpward`; it runs before the
+  cutover (task 8), so every Work child carries its ancestors when the
+  maintenance trees are matched.
 
 ### Task 3: contactus grant paths and removals
 
@@ -189,14 +203,16 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 
 - **Rules.** No inherited-access rule: propagated members are ordinary
   members (R35). R-C readable by the `uid` in its path; E readable by its
-  `plan.payerUserID` or `pending.payerUserID` (read with defaults), and an
-  absent E readable (`resource == null`), all with no rules `get`; a member
-  of the entitlement space may read it with one rules `get` (Sneat App); no
-  client writes to either. Emulator tests: a Free user with no E, a
-  pending-only checkout, a payer, and a non-payer refused.
+  `plan.payerUserID` or `pending.payerUserID` (read with defaults), with no
+  rules `get`; otherwise a member of the entitlement space, with one rules
+  `get` (Sneat App, and a record holding only a failed `lastCheckout`); an
+  absent E is not readable without that check; no client writes to either.
+  Emulator tests: a pending-only checkout, a payer, a failed first checkout,
+  a non-member refused, and an absent E refused to a non-member.
 - **Indexes.** `parentSpaceID` and `ancestorSpaceIDs` on spaces; the
   no Work index: every Work record is read by ID.
-- **Exemptions.** R-D `freeMembers.*`. No TTL.
+- **Exemptions.** `fieldOverrides`: collection group `ext`, field path
+  `freeMembers`, `indexes: []` (R-D is `spaces/{S}/ext/work`). No TTL.
 - **Test.** Rules tests in the emulator.
 
 ### Task 6: Sneat Work backend: policy, gate, activity and limits
@@ -224,8 +240,17 @@ In `sneat-work/backend` (R29), build:
   then E, and for a Free actor the user record and space records), and
   writes only in apply.
 - **Status correction.** Where a space record's `status` differs from a
-  brief, decide on the corrected view; a refusal writes nothing; an allowed
-  grant persists the correction; the gate never persists it.
+  brief, decide on the corrected view, in memory only; neither a grant nor
+  the gate writes the brief's `status`; `StatusChanged` skips a member only
+  when its R-W already matches (`counted`, `basis`).
+- **Unbillable operations** pass the gate with no read, no mutation ID and
+  no write.
+- **Setup and removal reads.** On a setup transition, the creator's user
+  record, R-C, E and R-W; on shared→solo, the remaining member's; the E of a
+  user for whom a space becomes counted again.
+- **The active-space setting.** A settings route that changes a Free user's
+  active space at most once per UTC month (feature REQ active-space), with
+  its UI in task 12.
 - **Free-member index.** Every change to a member's `counted` or `basis`
   sets or deletes its `freeMembers` entry in the same R-D write; the first
   nine are sorted in memory by `(joinedAt, uid)`.
@@ -281,6 +306,9 @@ restore sequences.
     stub is the only way to collide at 8 characters).
   - movie watch (`movie_watch.go:60`): server-side `random.ID(12)`. Fix:
     derive.
+  - toggles (scrum `thumb_up_task`, retro `vote_item`): write the actor's own
+    state as an absolute value, keyed by the actor (set or unset the actor's
+    ID in the voters, never a blind `+1`), so a retry changes nothing.
   - list template apply: already idempotent through its receipt
     (`list_template_apply.go:128`); unchanged.
 - Any other billable operation that is not naturally idempotent (a toggle or
@@ -350,8 +378,12 @@ The exact window (feature REQ cutover states its invariants):
   `EntitlementSpace` = the Personal Space; the upgrade sheet calls Paymentus's
   start (`space-products` REQ checkout) and reads E. Sneat Work
   stores no subscription state.
-- **The entitlement-changed hook:** raises R-C `sync.rev`, resets
-  `activeSpaceID` on a lapse, and enqueues `WorkPlanSync`.
+- **The entitlement-changed hook:** upserts the payer's R-C with
+  `entitlementSpaceID` (paymentus `space-products` REQ change-hook now passes
+  the entitlement space and product IDs); only when whether E holds changes,
+  raises `sync.rev`, resets `activeSpaceID` on a lapse, and enqueues
+  `WorkPlanSync`. Tests: Pro bought before joining any work space (feature
+  AC shared-list-non-member), and a renewal that enqueues nothing.
 - **`WorkPlanSync` protocol** (feature REQ concurrency-and-convergence states
   the invariants):
   - walks the user's counted spaces in `spaceID` order with a keyset cursor
@@ -404,8 +436,9 @@ limits file, and add the CI test that fails on drift.
 - The refusal sheet, with switch through `SwitchTeam`.
 - Intent kept with its mutation ID, and resumed after checkout.
 - Paused and setting-up states, and the home page: the spaces list from 1
-  read, then the plan labels from 2 more reads by ID (R-C and E), including
-  rules reads, measured separately.
+  read, then the plan labels from 2 more reads by ID (R-C and E; 1 when R-C
+  has no `entitlementSpaceID`), including rules reads, measured separately.
+- The active-space setting (once per UTC month) in settings.
 - The dunning banner and "Pro until".
 
 ### Task 13: Pricing page
