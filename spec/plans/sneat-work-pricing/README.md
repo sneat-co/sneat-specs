@@ -606,13 +606,17 @@ Build paymentus `space-products` (R32):
 - `EntitlementSpace` carried on `SaveCardRequest` and the setup session's
   metadata, for products whose entitlement space differs from the buyer's
   space (Sneat App);
-- the G7 `ref` as `{entitlementSpaceID}_{n}`, so two buyers' first
-  checkouts never share a Stripe idempotency key (test: two buyers check out
-  and retry concurrently); the generation is `n`, allocated by every
+- the G7 `ref` as `{key}_{n}`, `key` = 16 base62 characters of
+  `sha256(entitlementSpaceID)`, so two buyers' first checkouts never share a
+  Stripe idempotency key and a maximum-length space ID fits G7's limit
+  (tests: two buyers check out and retry concurrently; a 128-character space
+  ID through creation, lookup and retry); the generation is `n`, allocated by every
   checkout and by the support command, and a fact without a `ref` is
   refused and alerted;
 - after `Ready`, the start answers `processing`, and expiry applies only
-  before `Ready` (tests: expiry and a second start before the first fact);
+  before `Ready` and only on Stripe's `checkout.session.expired` for that
+  session and ref (tests: expiry and a second start before the first fact;
+  a session completed before its deadline with `Ready` delayed past it);
 - the 3DS path through `HostedInvoiceURL` for `actionInvoiceID`;
 - the entitlement-changed hook for products.
 
@@ -671,10 +675,11 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   space-month confirmed against R-D `activeMonths` (1 read per candidate
   space, read in chunked `GetMulti` calls of up to 500); the report runs on or after the 2nd of M+1, only when the
   subscription is drained to the cutoff (end of M plus 5 minutes: no
-  undelivered message, or the oldest published after it) and the dead-letter
-  replay subscription is empty, and every dead-letter alert raised since
-  the start of M is resolved with the row confirmed in BigQuery, else `incomplete` (so a dead letter that expired
-  unresolved keeps the month open); a month in
+  undelivered message, or the oldest published after it) and no delivery
+  incident holds M (feature REQ monthly-activity: incidents from dead-letter
+  alerts and from a primary backlog older than 1 day, each holding the UTC
+  months of its rows until each row is confirmed by `action_id` and month),
+  else `incomplete`; a month in
   `activeMonths` is confirmed however old; an absent month is a phantom
   unless `activeMonths` is full and the month predates its oldest entry, or
   R-D is gone: then `unverifiable`; a replayed dead-letter row reruns the
@@ -691,7 +696,7 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   `--use-table-schema`, a dead-letter topic (message retention 31 days)
   with an alert and a replay subscription on it, provisioned before
   forwarding is enabled; the operator pulls, republishes to the main topic,
-  confirms the row in BigQuery by `action_id`, and only then acknowledges and
+  confirms the row in BigQuery by `action_id` and its UTC month, and only then acknowledges and
   resolves the alert (rehearsed on staging with an early-month row); and
   narrow IAM
   (publish on the topic; BigQuery Data Editor on the table only), as
@@ -729,6 +734,12 @@ Tests, with fakes for both sinks and an injected clock:
   reopening a final month;
 - a no-op update (the stored value) retried in a new month: `Replayed`, no
   month, no row;
+- delivery incidents, on one two-month fixture whose two attempts share an
+  `action_id`: a January dead letter with only the December row present
+  keeps January open; a known January incident leaves a drained December
+  final; a primary backlog past 1 day with forwarding broken opens an
+  incident; a refused request in an archived space reads nothing beyond the
+  space;
 - a BigQuery dry run of the report query records the bytes scanned, so a
   query that stops pruning fails the test;
 - the month boundary, with `TZ=America/Los_Angeles`: an action at

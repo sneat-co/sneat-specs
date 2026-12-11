@@ -711,8 +711,9 @@ skipping its lazy write, when the space is archived or in maintenance.
 **The cutover job** carries core's maintenance pass, which exempts its
 guarded writes from step 2 in the named trees.
 
-**Reads.** The runner has already read the space, including its `status` and
-`ancestorSpaceIDs`. Each later read depends on the one before, so the gate
+**Reads.** Steps 1 to 3 below are checked first, on the space the runner has
+already loaded, so a refused request there costs no gate read. The runner
+has read the space, including its `status` and `ancestorSpaceIDs`. Each later read depends on the one before, so the gate
 reads in up to four rounds, all in `PrepareWrite`, before any write:
 
 1. `GetMulti` of 3 documents: the actor's plan record (R-C), S's R-D and the
@@ -1043,12 +1044,18 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   M runs on or after the 2nd of M+1 (UTC), and only when the BigQuery
   subscription is drained up to the cutoff (it has no undelivered message,
   or its oldest undelivered message was published after the cutoff) and
-  the dead-letter replay subscription is empty (no undelivered message:
-  a pulled payload cannot be searched exhaustively), and every dead-letter
-  alert raised since the start of M is resolved with its row confirmed in
-  BigQuery by `action_id`; otherwise it reports
-  `incomplete` and is rerun. A dead letter that expired unresolved therefore
-  keeps the month open. Direct writes do not
+  no **delivery incident** holds M. An incident is opened by every
+  dead-letter alert and by every alert that the primary subscription's
+  oldest undelivered message is older than 1 day (well inside its 7-day
+  retention, so a row cannot expire unnoticed even if forwarding fails).
+  The operator records each incident's rows and their UTC months as they
+  are pulled; an incident holds a month while one of its rows from that
+  month is not confirmed in the base table by `action_id` **and** that
+  month (a row of the same action from another month does not count), and
+  an incident whose months are still unknown holds every open month. A
+  January incident therefore never holds a December that has drained.
+  Otherwise the report says `incomplete` and is rerun; an incident whose
+  rows expired unconfirmed keeps its months open. Direct writes do not
   pass through Pub/Sub and need no check. The operator owns
   dead-letter replay. A row replayed after a final report reopens that
   month: the report is rerun, and phase 2 sends the difference as Paymentus
