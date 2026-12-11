@@ -236,9 +236,11 @@ In `sneat-work/backend` (R29), build:
 **Protocols specified here, reviewed as code:**
 
 - **Read-before-write.** Every policy and gate call reads by ID in its
-  prepare phase (two `GetMulti` calls in the gate: R-C, R-D, R-W;
-  then E, and for a Free actor the user record and space records), and
-  writes only in apply.
+  prepare phase, and writes only in apply. The gate reads in dependency
+  order (feature REQ billable-gate): R-C, R-D and R-W; then E, skipped when
+  `entitlementSpaceID` is empty; then, for a Free actor, the user record;
+  then the space records its briefs name. Tests measure the Pro path, the
+  Free path, and the empty-pointer path separately.
 - **Status correction.** Where a space record's `status` differs from a
   brief, decide on the corrected view, in memory only; neither a grant nor
   the gate writes the brief's `status`; `StatusChanged` skips a member only
@@ -276,10 +278,13 @@ restore sequences.
 - **Item IDs derived from the mutation ID** (feature REQ monthly-activity, R42),
   through one core helper, `DerivedItemID(actorID, mutationID, i, length)`
   with `length` at least 8, next to
-  `dal4spaceus.GenerateNewSpaceModuleItemKey`. Each worker returns
+  `dal4spaceus.GenerateNewSpaceModuleItemKey`, and the same function in
+  TypeScript for the app, shipped before the cutover. Each worker returns
   `Replayed` with the existing IDs when every item it would create already
-  exists. Where the client sends the ID, an existing item at it is a replay
-  only if its content matches; otherwise 409 `item_id_conflict`. Found today (all random
+  exists, or when its update changes no persisted value. A client-sent ID
+  must equal the derived one (else 400 `item_id_not_derived`); an existing
+  item at it is a replay even after another user's edit (test: Ana's
+  retried create after Ben's edit keeps one item and Ben's title). Found today (all random
   except where the client sends an ID; all but lists are entries inside a
   parent document, so a retry checks the parent's array):
   - scrum task add (meetingus `scrumus/facade4scrumus/add_task.go:58-66`):
@@ -301,9 +306,10 @@ restore sequences.
   - list create (`facade4listus/list_create.go:44-61`), its own document:
     `random.ID(2)`; a retry fails with "duplicate title". Fix: derive the
     list ID with 8 characters (existing lists keep theirs), and return
-    `Replayed` when the document exists. Test two distinct intents forced to
-    the same derived ID by a stubbed hash: the second is not dropped (the
-    stub is the only way to collide at 8 characters).
+    `Replayed` when the document exists with the requested title; a
+    different title is 409 `item_id_conflict`. Test, with a stubbed hash, two
+    distinct intents forced to one ID: the second answers 409, and the first
+    list is untouched.
   - movie watch (`movie_watch.go:60`): server-side `random.ID(12)`. Fix:
     derive.
   - toggles (scrum `thumb_up_task`, retro `vote_item`): write the actor's own
@@ -356,9 +362,12 @@ The exact window (feature REQ cutover states its invariants):
 5. Global pass, idempotent: mark the approved spaces and set `inheritUpward`
    on roots; propagate existing memberships upward through core's standard
    path, with the cutover job's maintenance pass for the approved roots (core
-   REQ policy-required-for-marked-spaces); the rehearsal (step 2) includes a
-   genuinely missing ancestor membership while a user's grant to the same
-   ancestor is refused; per user, write R-C (`entitlementSpaceID`, `soloSpaceIDs`, the active
+   REQ policy-required-for-marked-spaces). Work's `Admit` recognises the pass:
+   it skips its maintenance and missing-R-D refusals and returns no updates,
+   because the recompute below writes every Work record after propagation.
+   The rehearsal (step 2) runs the real Work policy, with R-D initially
+   absent, a genuinely missing ancestor membership, and a user's grant to
+   the same ancestor that is still refused; per user, write R-C (`entitlementSpaceID`, `soloSpaceIDs`, the active
    space, `sync.rev` 0); per membership, R-W (`joinedAt` from the member
    contact's `createdAt`, else the space's; ties by `uid`; `basis` from E);
    per space, R-D. Delete every R-W whose user is no longer a member, and
@@ -621,10 +630,13 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
 - the billing report query: a half-open UTC range on `occurred_at` over the
   base table (pruned), repeats removed after the filter, each candidate
   space-month confirmed against R-D `activeMonths` (1 read per candidate
-  space); the report runs on or after the 2nd of M+1 and only with an empty
-  subscription backlog and no dead-letter row from M, else `incomplete`;
-  candidates beyond 12 months or with no R-D are `unverifiable`; a replayed
-  dead-letter row reruns the month;
+  space); the report runs on or after the 2nd of M+1, only when the
+  subscription's oldest unacknowledged message was published after M and no
+  dead-letter message predates the end of M, else `incomplete`; a month in
+  `activeMonths` is confirmed however old; an absent month is a phantom
+  unless `activeMonths` is full and the month predates its oldest entry, or
+  R-D is gone: then `unverifiable`; a replayed dead-letter row reruns the
+  month;
 - the Pub/Sub and BigQuery adapters in sneat-go, wired like
   `pkg/modules/aicloud/telemetry.go` with the REST `google.golang.org/api`
   services (wire only);
@@ -656,9 +668,14 @@ Tests, with fakes for both sinks and an injected clock:
   different `insertId`s;
 - a committed December action retried in January is a replay: no January
   row, `activeMonths` unchanged;
-- the report: `incomplete` with a backlog or a dead-letter row, a phantom
-  candidate excluded, a deleted space `unverifiable`, and a late replayed
-  row reopening a final month;
+- the report: a pending December message blocks December while a
+  January-only backlog does not; a dead-letter message from December
+  blocks it; a phantom candidate excluded; a space active once, 13 months
+  ago, still confirmed; a space with 13 active months whose oldest is
+  `unverifiable`; a deleted space `unverifiable`; a late replayed row
+  reopening a final month;
+- a no-op update (the stored value) retried in a new month: `Replayed`, no
+  month, no row;
 - a BigQuery dry run of the report query records the bytes scanned, so a
   query that stops pruning fails the test;
 - the month boundary, with `TZ=America/Los_Angeles`: an action at

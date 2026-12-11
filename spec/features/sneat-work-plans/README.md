@@ -416,6 +416,11 @@ only decides and returns Work's own record updates.
     - Work is in maintenance (REQ cutover): `work_maintenance`;
     - S is archived: `space_archived`;
     - S is an existing marked space with no R-D: `work_state_missing`.
+
+    The cutover job's own grants carry core's maintenance pass (core REQ
+    policy-required-for-marked-spaces): for them `Admit` skips these
+    refusals and returns no updates, because the cutover's recompute writes
+    every Work record afterwards (plan task 8).
   - **Creation** (grant path `create`). S is new. `Admit` prepares S's R-D and
     the creator's R-W, and they commit with the space.
   - **Reads:** the user record (read by core already) and the user's plan
@@ -998,18 +1003,23 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   not in `activeMonths` is a phantom and is not billed. Phase 2 charges the
   confirmed pairs through Paymentus metering (REQ business-usage-report).
 - **When a month's report is final.** Rows Pub/Sub accepted can still be
-  in the subscription's backlog or the dead-letter topic. The report for
-  month M runs on or after the 2nd of M+1 (UTC), and only when the BigQuery
-  subscription's backlog is empty and the dead-letter topic holds no row
-  from M; otherwise it reports `incomplete` and is rerun. The operator owns
+  undelivered or in the dead-letter topic. The report for month M runs on
+  or after the 2nd of M+1 (UTC), and only when the BigQuery subscription's
+  oldest unacknowledged message was published after the end of M (so every
+  message of M has been delivered, whatever later traffic is pending) and
+  the dead-letter subscription holds no message published before the end
+  of M; otherwise it reports `incomplete` and is rerun. Direct writes do not
+  pass through Pub/Sub and need no check. The operator owns
   dead-letter replay. A row replayed after a final report reopens that
   month: the report is rerun, and phase 2 sends the difference as Paymentus
   late units (paymentus `metered-billing` REQ period-close).
-- **Confirmation horizon.** `activeMonths` holds 12 months, so a candidate
-  month older than that cannot be confirmed. A candidate whose R-D no longer
-  exists (the space was deleted) cannot be confirmed either. Both are
-  reported as `unverifiable`, never billed automatically; the audit rows
-  stay for 24 months.
+- **Confirmation.** A candidate month found in R-D `activeMonths` is
+  confirmed, however old. One that is absent is a phantom, unless
+  `activeMonths` is full (12 months) and the candidate is older than its
+  oldest month, which means it may have been dropped: then it is
+  `unverifiable`. A candidate whose R-D no longer exists (the space was
+  deleted) is `unverifiable` too. `unverifiable` is never billed
+  automatically; the audit rows stay for 24 months.
 - **A retry across midnight.** A December attempt that wrote its row and
   failed to commit, retried and committed in January, leaves rows in both
   months, so each month's report counts the action. (A December action that
@@ -1039,12 +1049,23 @@ every retry, and refused with 400 when missing.
   REQ write-gate-port), so the gate writes no activity and no audit row.
   A retry of an attempt that never committed is not a replay: it is applied
   and billed in the month it commits.
-- **Client-sent IDs** (scrum tasks, list items): an existing item at that ID
-  is a replay only if its content matches the request; otherwise the create
-  is refused with 409 `item_id_conflict`, and the client makes a new ID. It
-  is never silently replaced or dropped.
+- **Client-sent IDs** (scrum tasks, list items, which the app shows before
+  the server answers): the client computes the same derived ID from its
+  mutation ID (one shared function, in Go and TypeScript); the server
+  recomputes it and refuses any other ID with 400 `item_id_not_derived`. An
+  existing item at a derived ID is then a replay, even if someone has edited
+  it since, so a retry never creates a second item. The app ships the shared
+  function before the cutover.
+- **A collision of distinct intents** at 8 characters is not expected in
+  practice. Where a module can tell (a list's title is unique in its space),
+  an existing item that does not match the request is refused with 409
+  `item_id_conflict` and left untouched; nothing is silently dropped or
+  replaced.
 - **Updates, moves, reorders and deletes** are last-writer-wins, as today:
-  a retried update re-applies its absolute values. If another user edited
+  a retried update re-applies its absolute values. A write that changes no
+  persisted value (an update to the stored value, a reorder to the current
+  order, an actor-keyed vote already in that state) is reported as a
+  replay too, so its retry in a new month adds no month and no row. If another user edited
   the item in between, the retry overwrites that edit, exactly as the
   original request arriving late would. No module has version
   preconditions today, and adding them is out of scope. A retried delete of
@@ -1276,8 +1297,9 @@ When Pro stops holding:
 
 The sneat.work home page renders **the spaces list from exactly 1 read**,
 `users/{uid}`, including rules reads: the briefs, each with `title`, `status`,
-`parentSpaceID` and `modules`. **Plan labels add exactly 2 more reads by ID**,
-loaded in parallel without blocking the list:
+`parentSpaceID` and `modules`. **Plan labels add at most 2 more reads by
+ID**, loaded after the list without blocking it, R-C first, because R-C says
+whether and where E is:
 
 - `users/{uid}/ext/work` (R-C): `activeSpaceID` and `soloSpaceIDs`, which with
   the briefs give "Your team", "Paused" and "Setting up";
@@ -2019,7 +2041,12 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** the plan on the home page
 **Given** a signed-in Free user with a counted active team, a paused team and a solo space
 **When** the sneat.work home page renders cold
-**Then** the spaces list rendered from exactly 1 read, including rules reads; plan labels added exactly 2 more reads by ID (R-C and E); and the page shows "Your team", "Paused", "Setting up", and a team's parent chain only where those parents are in the list
+**Then** the spaces list rendered from exactly 1 read, including rules reads, measured on its own; the plan labels added exactly 1 read (R-C, whose `entitlementSpaceID` is empty because she never opened checkout); and the page shows "Your team", "Paused", "Setting up", and a team's parent chain only where those parents are in the list
+
+**Scenario:** other entitlement states
+**Given** the same user, once with a pending first checkout and once after a failed first checkout
+**When** the home page renders cold
+**Then** the labels cost 2 reads (R-C and E, authorised by `pending.payerUserID`) with a pending checkout, and 2 reads plus 1 rules lookup after a failed first checkout
 
 ### AC: home-page-one-read-pro
 
