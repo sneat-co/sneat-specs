@@ -695,7 +695,11 @@ reviewed as code:
   rename-supersedes-archive);
 - guards: a task acts only once the space shows its revision (retrying until
   5 minutes old, never finishing early); a newer revision stops it; a cursor
-  ahead of the task's means the batch already committed, and it stops;
+  ahead of the task's means the batch already committed, and it stops; the
+  brief-change commit sets `briefFanout` with an empty cursor, so a cleared
+  `briefFanout` at the task's own revision means the chain finished, and
+  the task writes nothing (test: the final batch redelivered writes
+  nothing);
 - this fixes `UpdateSpaceTitle` above 500 members.
 
 Tests (emulator): 1,200 members; a batch interrupted after its commit and
