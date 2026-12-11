@@ -379,11 +379,16 @@ month, a UTC month (R48) (PROPOSED, OQ-13). A settings change records
 `activeSpaceChangedMonth`; an automatic selection does not. Pro users ignore the
 active space.
 
-**The settings route** (backend, in one transaction) reads the user record,
-R-C, E (skipped when `entitlementSpaceID` is `""`), the target T's space
-record and R-D, and the space records of the user's other candidate or
-archived work-space briefs (the status correction, REQ billable-gate), so an
-archive whose fan-out has not reached the user is seen. Then, in order:
+**The settings route** (backend, in one transaction) refuses with
+`work_maintenance` while T's tree is in maintenance (REQ cutover). It reads
+the user record, R-C, E (skipped when `entitlementSpaceID` is `""`), the
+target T's space record, R-D and the user's R-W in T, and the space records
+of the user's other candidate or archived work-space briefs (the status
+correction, REQ billable-gate), so an archive whose fan-out has not reached
+the user is seen. The rank check runs on T's Free-member index corrected in
+memory for the user's current plan and status, as the gate's actor
+correction does, so a user whose Pro lapsed before `WorkPlanSync` reached T
+keeps their place. Then, in order:
 
 - T equal to the current valid `activeSpaceID`, or a user whose E holds, is a
   no-op: nothing is written and the monthly change is not used.
@@ -469,18 +474,25 @@ only decides and returns Work's own record updates.
     post-grant corrected view, not only those its own decision changes, so
     a later skip by `StatusChanged` can never leave a stale count behind.
   - **Writes on allow:** the plan record (`activeSpaceID`, `soloSpaceIDs`),
-    the R-W (`joinedAt` = now, `counted`, `basis` from E), and S's R-D (counts
-    and the Free-member index); plus the R-W and R-D of each space whose
-    counted state changed.
+    the R-W (`counted`, `basis` from E; `joinedAt` = now only when the R-W
+    does not exist yet), and S's R-D (counts and the Free-member index);
+    plus the R-W and R-D of each space whose counted state changed. A grant
+    for a user who already has an R-W in S (an SSO login, a replayed claim,
+    a role change, a propagated grant into an ancestor they are already in)
+    keeps the stored `joinedAt`, and by the delta rule writes neither R-W nor
+    R-D when `(counted, basis)` is unchanged, so no one loses their place in
+    the join order.
 - **`Removed`.** It reads by ID, before any write: S's R-D and the leaver's R-W
   and plan record; on shared→solo, the remaining member's user record, plan
   record, E and R-W; the R-D and R-W of every space that becomes counted
   again, and the E of the user for whom it does (its basis). On a space
   deletion (core passes the removal path `delete_space`), `Removed` updates
   only the member's R-C (S out of `soloSpaceIDs` and `activeSpaceID`); the
-  `work` cleanup participant deletes S's R-W and R-D. It decreases S's
-  counts by the leaver's **recorded** basis. On space deletion, the `work`
-  cleanup participant deletes S's R-W and R-D (REQ archive-and-restore).
+  `work` cleanup participant deletes S's R-W and R-D (REQ
+  archive-and-restore). On every other removal (`leave`, `admin_remove`,
+  `archive_contact`), it subtracts the leaver's **recorded** `(counted,
+  basis)` from S's R-D, removes their `freeMembers` entry and deletes the
+  leaver's R-W, so a later rejoin starts a new join time.
 - **`StatusChanged(member)`**, in core's fan-out (core REQ status-hook).
   Archive: S stops being a candidate, and its parent may count again. Restore:
   S is a candidate again, with its basis re-derived; a Free member with more
@@ -960,7 +972,9 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   mutation ID reused in another space or operation never shares one. Every count
   removes repeats by `action_id`.
 - **One clock reading, in UTC (R48).** The gate reads the server clock once
-  per transaction attempt. That instant is the row's `occurred_at`, and its
+  per transaction attempt and truncates it to microseconds, BigQuery's
+  `TIMESTAMP` resolution, so the instant written and the month derived from
+  it never differ by rounding. That instant is the row's `occurred_at`, and its
   UTC `YYYY-MM` is the month the gate checks and appends to `activeMonths`.
   The day partitions and the view's month are UTC as well: BigQuery's
   `DATE()` defaults to UTC. An action at 23:59:59 UTC on 31 December is in
@@ -1078,8 +1092,9 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   subscription is drained up to the cutoff (it has no undelivered message,
   or its oldest undelivered message was published after the cutoff), the
   dead-letter replay subscription holds no message that is not yet
-  recorded in an incident with its UTC month (so a dead letter whose alert
-  is still on its way holds every open month), and no **delivery
+  recorded in an incident with its UTC month, checked at report time by a
+  pull that does not acknowledge, not by an alert or a metric (so a dead
+  letter whose alert is still on its way holds every open month), and no **delivery
   incident** holds M. An incident is opened by every
   dead-letter alert and by every alert that the primary subscription's
   oldest undelivered message is older than 1 day (well inside its 7-day
@@ -1646,7 +1661,7 @@ apart from document writes.
 | Billable action, Free actor | **+5**: as Pro, plus the user record; **+k** space records (status correction), typically 1 to 2, one per other candidate or archived work-space brief; 4 read rounds. **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or retried | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
 | Any E write (Paymentus: checkout start, `Ready`, `Refused`, expiry, Fact, reversal) | Paymentus: E and its own; the hook: R-C (**+1**) when E is new, the payer changes, or whether E holds changes; otherwise **0** | Paymentus: E; the hook: R-C (**+1**) when it reads it (the first checkout start sets `entitlementSpaceID`) | 1 `WorkPlanSync` when whether E holds changes |
-| Change the active space (settings) | **+4 to 5**: the user record, R-C, E (when set), T's space record and R-D; **+k** space records (status correction) | **1** (R-C); 0 on a no-op or refusal | 0 |
+| Change the active space (settings) | **+5 to 6**: the user record, R-C, E (when set), T's space record, R-D and the user's R-W in T; **+k** space records (status correction) | **1** (R-C); 0 on a no-op or refusal | 0 |
 | `WorkPlanSync` batch of 200 spaces | **403**: R-C, the user, E, and the R-W and R-D of each of 200 work-space briefs | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
 | Archive or restore (core fan-out) | per member: R-C, E, the member's R-W in S and in each of S's ancestors (the skip check); per batch, once: the R-D of each space whose counted state changes for any member | per member: R-W of each changed space; R-C when the active space changes; per batch, once: the R-D of each changed space (all members' deltas merged) | core's chain |
 | Delete the last member's space | R-D, R-W and the member's R-C | 3 (R-W and R-D deleted; R-C without S in `soloSpaceIDs` or `activeSpaceID`) | 0 |
@@ -1830,6 +1845,15 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Given** a module that adds a new write route in a work space without a classification
 **When** the guard test runs, and when the route is called
 **Then** the test fails, and the call is refused with `operation_unclassified` and writes nothing
+
+### AC: join-order-kept-on-regrant
+
+**Requirements:** sneat-work-plans#req:admission-policy
+
+**Scenario:** a grant for an existing member
+**Given** Ana is the first of 10 Free members of Backend by join order
+**When** she signs in through SSO, which grants her Backend membership again, and later accepts a role change there
+**Then** her R-W keeps its `joinedAt`, neither R-W nor R-D is written, and she is still first; whereas after leaving and rejoining she is tenth
 
 ### AC: tenth-free-member-cap
 

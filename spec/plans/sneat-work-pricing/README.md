@@ -227,7 +227,7 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 ### Task 6: Sneat Work backend: policy, gate, activity and limits
 
 **Id:** task-6
-**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:activity-commits-with-action, sneat-work-plans#ac:sub-team-replaces-parent, sneat-work-plans#ac:active-space-settings-change, sneat-work-plans#ac:archive-child-exact-counts
+**Verifies:** sneat-work-plans#ac:join-order-kept-on-regrant, sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:activity-commits-with-action, sneat-work-plans#ac:sub-team-replaces-parent, sneat-work-plans#ac:active-space-settings-change, sneat-work-plans#ac:archive-child-exact-counts
 **Depends-On:** 2, 3, 4, 22
 **Status:** planning
 
@@ -276,8 +276,9 @@ In `sneat-work/backend` (R29), build:
   user for whom a space becomes counted again.
 - **The active-space setting.** A settings route that changes a Free user's
   active space at most once per UTC month (feature REQ active-space), with
-  its UI in task 12: it reads the user, R-C, E, the target's space record
-  and R-D, and the status-correction space records; the current space and a
+  its UI in task 12: it refuses in maintenance; it reads the user, R-C, E,
+  the target's space record, R-D and the user's R-W there, and the
+  status-correction space records, and ranks on the corrected index; the current space and a
   Pro user are no-ops; a target ineligible as a first selection (archived,
   neither counted nor an allowed solo space, or capped) is refused without
   using the month's change; a second change in the month is refused with
@@ -628,7 +629,9 @@ Build paymentus `space-products` (R32):
 - subscription generations delivered by G7 and a per-subscription observation
   guard (today `stripesubs/facts.go` `loadFact` compares the product record);
 - the start: one checkout at a time, reuse of an open card page, cancel and
-  restart from `incomplete`, `pending` kept through Ready (its `sessionID`
+  restart from `incomplete` only after Stripe still shows it `incomplete`
+  (a subscription Stripe shows holding is never cancelled; the start
+  answers `processing`), `pending` kept through Ready (its `sessionID`
   cleared) and cleared on Refused, the first fact for its ref, or expiry, and
   one billable subscription per entitlement space and product;
 - `EntitlementSpace` carried on `SaveCardRequest` and the setup session's
@@ -704,7 +707,9 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   `operation`), increment `work_audit_write_failed` and commit (R49);
   otherwise fail with 503 `audit_unavailable`. One row builder for both
   paths; failovers counted by `work_audit_failover`;
-- one clock reading per attempt, in UTC, feeding `occurred_at` and the
+- one clock reading per attempt, in UTC, truncated to microseconds (test: an
+  instant of 23:59:59.9999996 on 31 December is December in both
+  `occurred_at` and `activeMonths`), feeding `occurred_at` and the
   `activeMonths` month (R48);
 - the billing report query: a half-open UTC range on `occurred_at` over the
   base table (pruned), repeats removed after the filter, each candidate
