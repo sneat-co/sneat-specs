@@ -586,7 +586,8 @@ never holds.
 **Checkout** is Paymentus's generic start (`space-products`): one
 checkout at a time per person and product, reusing an open card page,
 **Complete payment** through G7's `HostedInvoiceURL` for an `incomplete` first
-invoice, and `already_holds` for a buyer who holds, which Sneat Work turns into
+invoice when E has no `pending` (a `pending` is followed first, in
+paymentus's case order), and `already_holds` for a buyer who holds, which Sneat Work turns into
 the period-change offer (REQ lifecycle-period-change). E's
 `actionInvoiceID` and `lastCheckout` reach the client while the first payment
 is unfinished, so the sheet never depends on Pro holding.
