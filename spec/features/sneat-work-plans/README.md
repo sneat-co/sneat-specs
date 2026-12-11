@@ -801,11 +801,13 @@ typically 1 to 2, more for a user who lapsed from Pro with many teams.
      `freeMembers` in memory, by the delta rule, before the active-space and
      first-nine steps.
    - **Unconverged rank.** Other members of S may be missing from its
-     `freeMembers` for the same reason (a restore whose fan-out has not
-     reached them), so a rank computed after a status or stored-state
-     addition is not trusted when S has more than nine members: the action
-     is refused with `work_converging` (503, retry shortly) until the
-     fan-out reaches the actor. With nine members or fewer, the actor is in
+     `freeMembers` (a restore whose fan-out has not reached them), so when S
+     has more than nine members, a Free actor's rank is not trusted (a) after
+     a status or stored-state addition, or (b) while S's own fan-out is in
+     progress (core `briefFanout` set on the loaded space record, from the
+     transition's commit until the chain finishes), even for an actor the
+     chain has already converged. The action is refused with
+     `work_converging` (503, retry shortly) until the fan-out finishes. With nine members or fewer, the actor is in
      the first nine whatever the order. A plan correction alone (a lapse)
      needs no such check: its place is the actor's own join time (R28).
 
@@ -1341,7 +1343,9 @@ exists, the "Keep Pro" button is not shown.
   `incomplete`, and there is no Pro. G7 saves the card on a setup page and
   charges off-session, so 3DS happens on Stripe's hosted invoice page: E
   `actionInvoiceID` is set, and **Complete payment** opens it (REQ
-  pro-entitlement). The refused operation stays kept.
+  pro-entitlement) only while E has no `pending`: once a replacement
+  checkout has started, the sheet follows it (its open card page, or
+  "processing" after `Ready`), as paymentus REQ checkout orders the cases. The refused operation stays kept.
 - **Renewal fails:** `past_due`. Pro holds through the merchant's Stripe retry
   window (paymentus `stripe-settings` §2). E `paymentFailed` and
   `actionInvoiceID` drive the "Update card" or "Pay invoice" banner.
@@ -1680,7 +1684,7 @@ apart from document writes.
 | Billable action, Pro actor | **+4**: R-C, R-D, R-W, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **0**; **+1** (R-D `activeMonths`) on S's first action of the month. **+2** on an actor correction (R-W, R-D). **1** Pub/Sub publish (a BigQuery row) per attempt, before the commit; on failover, **+1** direct BigQuery write | 0 |
 | Billable action, Free actor | **+5**: as Pro, plus the user record; **+k** space records (status correction), typically 1 to 2, one per other candidate or archived work-space brief; 4 read rounds. **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or retried | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
-| Any E write (Paymentus: checkout start, `Ready`, `Refused`, expiry, Fact, reversal) | Paymentus: E and its own; the hook: R-C (**+1**) when E is new, the payer changes, or whether E holds changes; otherwise **0** | Paymentus: E; the hook: R-C (**+1**) when it reads it (the first checkout start sets `entitlementSpaceID`) | 1 `WorkPlanSync` when whether E holds changes |
+| Any E write (Paymentus: checkout start, `Ready`, `Refused`, expiry, Fact, reversal) | Paymentus: E and its own; the hook: R-C (**+1**) when E is new, `payer(after)` is a new non-empty payer, or whether E holds changes; otherwise **0** (a `Refused` or an expiry reads nothing) | Paymentus: E; the hook: R-C (**+1**) when it reads it (the first checkout start sets `entitlementSpaceID`) | 1 `WorkPlanSync` when whether E holds changes |
 | Change the active space (settings) | **+5 to 6**: the user record, R-C, E (when set), T's space record, R-D and the user's R-W in T; **+k** space records (status correction) | **1** (R-C); 0 on a no-op or refusal | 0 |
 | `WorkPlanSync` batch of 200 spaces | **403**: R-C, the user, E, and the R-W and R-D of each of 200 work-space briefs | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
 | Archive or restore (core fan-out) | per member: R-C, E, the member's R-W in S and in each of S's ancestors (the skip check); per batch, once: the R-D of each space whose counted state changes for any member | per member: R-W of each changed space; R-C when the active space changes; per batch, once: the R-D of each changed space (all members' deltas merged) | core's chain |
@@ -2397,8 +2401,8 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 **Scenario:** a large team restored
 **Given** TeamA has 12 Free members, none in another team; it was archived and the archive's fan-out finished, so its `freeMembers` is empty
-**When** it is restored, and before the first restore batch its tenth member by join order posts
-**Then** the post is refused with `work_converging` and nothing is written; once the fan-out reaches them the tenth member's post is refused with `free_member_cap` and the ninth's is allowed
+**When** it is restored, and its tenth member by join order posts (i) before the first restore batch and (ii) after a batch that converged the tenth member but not yet the first nine (user IDs sort differently from join order)
+**Then** both posts, and the same member's settings change to TeamA, are refused with `work_converging`, writing nothing; once the fan-out finishes the tenth member's post is refused with `free_member_cap` and the ninth's is allowed
 
 ### AC: active-space-settings-change
 

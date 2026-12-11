@@ -436,8 +436,9 @@ The exact window (feature REQ cutover states its invariants):
 - **The entitlement-changed hook:** called in every transaction that
   creates or changes E (start, `Ready`, `Refused`, expiry, Fact, reversal,
   support allocation); returns no updates when no payer is resolvable, and,
-  when `before` exists and neither the payer nor holds changed, without
-  reading R-C; otherwise upserts the payer's R-C with
+  without reading R-C under the feature's skip predicate (`before` exists,
+  holds unchanged, and `payer(after)` empty or unchanged: tests assert 0 R-C
+  reads on a renewal, a `Refused` and an expiry); otherwise upserts the payer's R-C with
   `entitlementSpaceID` (paymentus `space-products` REQ change-hook now passes
   the entitlement space and product IDs); only when whether E holds changes,
   raises `sync.rev`, resets `activeSpaceID` on a lapse, and enqueues
@@ -636,12 +637,14 @@ Build paymentus `space-products` (R32):
   re-read from Stripe by `sessionID` (`open` returned, `complete` answers
   `processing`, `expired` applies the expiry and allows a new start;
   paymentus AC open-page-reread-from-stripe), cancel and
-  restart from `incomplete` only after Stripe still shows it `incomplete`
-  and confirms its first invoice void (a subscription Stripe shows holding,
-  or whose void fails, is never cancelled; the start answers `processing`;
-  test: payment between the read and the void; a restart that stopped
-  after the void resumes; a subscription Stripe already expired is not
-  voided), `pending` kept through Ready (its `sessionID`
+  restart from `incomplete`: a subscription Stripe shows `canceled` or
+  `incomplete_expired` allows a fresh checkout at once (test: the buyer gets
+  the next `ref` before the delayed webhook); one Stripe shows `incomplete`
+  is cancelled only after its first invoice is confirmed void; one Stripe
+  shows holding, or whose void fails, is never cancelled and the start
+  answers `processing`; the final transaction re-applies the ordered cases
+  (tests: payment between the read and the void; a restart that stopped
+  after the void resumes; two tabs restarting at once get one `ref`), `pending` kept through Ready (its `sessionID`
   cleared) and cleared on Refused, the first fact for its ref, or expiry, and
   one billable subscription per entitlement space and product;
 - `EntitlementSpace` carried on `SaveCardRequest` and the setup session's
@@ -797,7 +800,10 @@ Tests, with fakes for both sinks and an injected clock:
   keeps January open; a known January incident leaves a drained December
   final; a primary backlog past 1 day with forwarding broken opens an
   incident, which closes once the backlog drains before `t0` plus 7 days
-  and stays open when a message expires between two backlog readings; a
+  and stays open when a message expires between two backlog readings
+  (fixture: `occurred_at` 2026-12-31T23:59Z, oldest publish time
+  2027-01-01T00:02Z; December stays `incomplete` when the backlog survives
+  past seven days from that publish time); a
   drained primary with one December dead letter whose alert is delayed, or
   that an operator holds on a lease, keeps December `incomplete`; and with
   one December and one January dead letter, December stays open until its
