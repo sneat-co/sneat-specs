@@ -662,7 +662,10 @@ Build paymentus `space-products` (R32):
   guard (today `stripesubs/facts.go` `loadFact` compares the product record);
 - the start and the support allocation reading the entitlement space's
   record in their transaction (+1 read), so a start and a space deletion
-  serialize (tests: both commit orders);
+  serialize (tests: both commit orders); the support allocation writes a
+  payer-less `pending` that blocks deletion until its first fact, or until
+  the command clears it on Stripe's confirmed create failure (tests: a
+  deletion at each of the command's pauses);
 - the start, with its cases in the spec's order (a `pending` before an
   `incomplete` plan): one checkout at a time, reuse of an open card page
   re-read from Stripe by `sessionID` (`open` returned, `complete` answers

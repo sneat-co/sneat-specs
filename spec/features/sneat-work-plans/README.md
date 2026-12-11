@@ -1211,7 +1211,8 @@ every retry, and refused with 400 when missing.
   nothing, returns the same IDs, and reports a replay to the runner (core
   REQ write-gate-port), so the gate writes no activity and no audit row.
   A retry of an attempt that never committed is not a replay: it is applied
-  and billed in the month it commits.
+  and billed in the UTC month sampled by its committing attempt (the
+  accounting month, above).
 - **Client-sent IDs** (scrum tasks, list items, which the app shows before
   the server answers): the client computes the same derived ID from its
   mutation ID (one shared function, in Go and TypeScript); the server
@@ -2136,7 +2137,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** the BigQuery audit, before the commit
 **Given** a fake audit sink, and Ana's standup with mutation ID m1
 **When** the transaction function runs twice before it commits; then the client retries m1; separately, an action whose transaction fails after the publish
-**Then** every publish of m1 carries the same `action_id`, and within one attempt both sinks would receive identical rows; reruns inside one UTC month carry identical columns, and the dedup view shows one row; the failed transaction leaves one phantom row and R-D unchanged
+**Then** every publish of m1 carries the same `action_id`, and within one attempt both sinks would receive identical rows; `occurred_at` (and so the month) may differ between attempts, and the dedup view shows one row; the failed transaction leaves one phantom row and R-D unchanged
 
 **Scenario:** attempts across midnight
 **Given** the same standup, once with its first attempt at 2026-12-31T23:59:59Z aborted and rerun at 2027-01-01T00:00:01Z, and once with a single attempt that samples 2026-12-31T23:59:59.5Z and commits at 2027-01-01T00:00:00.2Z
