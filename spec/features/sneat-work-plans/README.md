@@ -848,7 +848,11 @@ write-gate-port): missing mutation ID 400;
 
 **On a replay** (the worker reports that every item it would create already
 exists, that the item it would delete is already absent, or that its update
-changes no persisted value, core REQ write-gate-port), `ApplyWrite` is skipped: no `activeMonths`
+changes no persisted value, core REQ write-gate-port), `ApplyWrite` is
+skipped. The replay is recognised only by a retry that passes the gate's
+steps as they stand now: a retry refused by the current gate (the space
+was archived meanwhile, say) returns that refusal, changes no item, marks
+no activity and writes no row. On a replay that passes, `ApplyWrite` is skipped: no `activeMonths`
 change, no audit row, no selection or correction write. A December action
 whose response was lost and that is retried on 1 January therefore does not
 make January active.
@@ -1074,9 +1078,14 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   (`google.golang.org/api/bigquery/v2`); the Storage Write API needs a gRPC
   stream for a single row.
 - **The invariant (R49).** Every month in `activeMonths` has at least one
-  audit row, because the action that added the month could commit only once
-  its row was accepted. So the BigQuery billing report can never miss a
-  billable space-month; a row lost later in the month costs audit detail
+  audit row submitted: the action that added the month could commit only
+  once its row was accepted by Pub/Sub or written to BigQuery. A row Pub/Sub
+  accepted reaches the table after delivery (or the dead-letter replay),
+  which is why the report waits for delivery (below); the coverage holds
+  for months still inside the 24-month retention, and a month retained in
+  `activeMonths` past it has no rows to report anyway. R49's commit
+  decision stays based on the transaction's R-D read. So the BigQuery
+  billing report can never miss a billable space-month; a row lost later in the month costs audit detail
   only, never billing. Rows Pub/Sub accepted but BigQuery refused wait in
   the dead-letter topic, which alerts and is replayed, so they still count.
 - **Per attempt.** The decision is taken in each transaction attempt from
@@ -1171,6 +1180,9 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   automatically; the audit rows stay for 24 months. Resolving deleted
   spaces is phase 2 work
   ([sneat-co/backstage#912](https://github.com/sneat-co/backstage/issues/912)).
+- **The accounting month** is the UTC month sampled by the attempt that
+  commits. An attempt that samples December and commits a moment after
+  midnight is December's.
 - **A retry across midnight.** A December attempt that wrote its row and
   failed to commit, retried and committed in January, leaves rows in both
   months, so each month's report counts the action. (A December action that
@@ -1733,7 +1745,7 @@ apart from document writes.
 | Refused grant | as above, up to the refusal | 0 | 0 |
 | Removal | **+3**: R-C, S's R-D, the leaver's R-W. **+4** on shared→solo (the remaining member's user record, R-C, E and R-W). **+1** E of the user for whom a space becomes counted again. **+2 per space that becomes counted again** | **+3**: R-C, R-D, the R-W delete. **+2** on shared→solo. **+2 per space that becomes counted again** | 0 |
 | Billable action, Pro actor | **+4**: R-C, R-D, R-W, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **0**; **+1** (R-D `activeMonths`) on S's first action of the month. **+2** on an actor correction (R-W, R-D). **1** Pub/Sub publish (a BigQuery row) per attempt, before the commit; on failover, **+1** direct BigQuery write | 0 |
-| Billable action, Free actor | **+5**: as Pro, plus the user record; **+k** space records (status correction), typically 1 to 2, one per other candidate or archived work-space brief; 4 read rounds. **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
+| Billable action, Free actor | **+5**: as Pro, plus the user record, in 4 read rounds; **+4** in up to 3 rounds for a user who never opened checkout (`entitlementSpaceID` empty, E skipped); **+k** space records (status correction), typically 1 to 2, one per other candidate or archived work-space brief. **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or retried | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
 | Any E write (Paymentus: checkout start, `Ready`, `Refused`, expiry, Fact, reversal) | Paymentus: E and its own; the hook: **0** when neither snapshot names a payer (a support allocation); otherwise R-C (**+1**) when E is new, `payer(after)` is a new non-empty payer, or whether E holds changes; otherwise **0** (a `Refused` or an expiry reads nothing) | Paymentus: E; the hook: R-C (**+1**) when it reads it (the first checkout start sets `entitlementSpaceID`) | 1 `WorkPlanSync` when whether E holds changes |
 | Change the active space (settings) | **+5 to 6**: the user record, R-C, E (when set), T's space record, R-D and the user's R-W in T; **+k** space records (status correction) | **1** (R-C); 0 on a no-op or refusal | 0 |
@@ -2084,6 +2096,11 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **When** the client retries with m1 and the same payload
 **Then** the item ID is derived from m1, so the worker finds `i1` already in the list, adds nothing and reports a replay; the response carries `i1`; R-D is unchanged and no audit row is written
 
+**Scenario:** a retry the current gate refuses
+**Given** the same committed create, and the space archived before the retry
+**When** the client retries with m1
+**Then** the retry is refused with `space_archived`; no item changes, no month is marked and no row is written
+
 **Scenario:** a committed December action retried in January
 **Given** Ana's list-item create with m2 committed at 2026-12-31T23:59:50Z, its response was lost, and Backend has no January action
 **When** the client retries m2 at 2027-01-01T00:00:05Z
@@ -2119,7 +2136,12 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** the BigQuery audit, before the commit
 **Given** a fake audit sink, and Ana's standup with mutation ID m1
 **When** the transaction function runs twice before it commits; then the client retries m1; separately, an action whose transaction fails after the publish
-**Then** every publish of m1 carries the same `action_id` and its columns, and the dedup view shows one row; the failed transaction leaves one phantom row and R-D unchanged
+**Then** every publish of m1 carries the same `action_id`, and within one attempt both sinks would receive identical rows; reruns inside one UTC month carry identical columns, and the dedup view shows one row; the failed transaction leaves one phantom row and R-D unchanged
+
+**Scenario:** attempts across midnight
+**Given** the same standup, once with its first attempt at 2026-12-31T23:59:59Z aborted and rerun at 2027-01-01T00:00:01Z, and once with a single attempt that samples 2026-12-31T23:59:59.5Z and commits at 2027-01-01T00:00:00.2Z
+**When** each commits
+**Then** in the first case both rows share the `action_id`, the committed attempt's month (January) is added to `activeMonths`, and December keeps a phantom row; in the second the action is December's in `occurred_at` and `activeMonths`
 
 ### AC: audit-failover
 

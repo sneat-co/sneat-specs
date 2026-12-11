@@ -413,8 +413,13 @@ The exact window (feature REQ cutover states its invariants):
 2. Rehearse the whole window on a production snapshot in the emulator.
 3. Deploy the policy, the gate and the upgrade sheet, with LIVE Pro checkout
    off.
-4. Set `work.maintenance` naming the approved roots; wait until no instance
-   with the old configuration serves traffic.
+4. Set `work.maintenance` naming the approved roots; then fence: wait until
+   no instance with the old configuration serves traffic **and** every
+   transaction, task and brief fan-out started under the old configuration
+   has finished (old revisions' instances drained, the fan-out and sync
+   queues empty for the approved trees), before the first marker write
+   (rehearsal: a grant paused inside its transaction when maintenance
+   begins).
 5. Global pass, idempotent: mark the approved spaces and set `inheritUpward`
    on roots; propagate existing memberships upward through core's standard
    path, with the cutover job's maintenance pass for the approved roots (core
@@ -655,6 +660,9 @@ Build paymentus `space-products` (R32):
   written once per fact, idempotent, with no mode field;
 - subscription generations delivered by G7 and a per-subscription observation
   guard (today `stripesubs/facts.go` `loadFact` compares the product record);
+- the start and the support allocation reading the entitlement space's
+  record in their transaction (+1 read), so a start and a space deletion
+  serialize (tests: both commit orders);
 - the start, with its cases in the spec's order (a `pending` before an
   `incomplete` plan): one checkout at a time, reuse of an open card page
   re-read from Stripe by `sessionID` (`open` returned, `complete` answers
@@ -733,8 +741,13 @@ reviewed as code:
   so a superseded chain's work is finished (core AC
   rename-supersedes-archive);
 - guards: a task acts only once the space shows its revision (retrying until
-  5 minutes old, never finishing early); a newer revision stops it; a cursor
-  ahead of the task's means the batch already committed, and it stops; the
+  5 minutes old, never finishing early); a newer revision stops it; it acts
+  only when the stored `briefFanout.afterUserID` equals the task's own
+  cursor: a stored cursor ahead of the task's means its batch already
+  committed, and it stops; a stored cursor behind the task's means its
+  predecessor has not committed yet, and it retries until 5 minutes old
+  (tests: a continuation delivered before its predecessor commits; one whose
+  predecessor aborted, which is redelivered and resumes the chain); the
   brief-change commit sets `briefFanout` with an empty cursor and
   `affectsRank` (true for archive and restore, false for a rename, R51; a
   rename that supersedes an unfinished chain whose `affectsRank` is true
