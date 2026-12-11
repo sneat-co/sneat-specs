@@ -28,7 +28,7 @@ It spans these repos:
 - `sneat-work/backend`, a new Go module in sneat-co/sneat-work (R29);
 - github.com/sneat-co/meetingus and sneat-co/listus (write classification);
 - sneat-co/sneat-go (wiring only);
-- sneat-co/paymentus (`subscription-entitlements`, catalogue, G7
+- sneat-co/paymentus (`space-products`, catalogue, G7
   prerequisites; phase 2 metering and business billing);
 - sneat-co/sneat-work and sneat-co/sneat-astro (app, pricing page and price
   contract).
@@ -56,9 +56,9 @@ Task 15 owns this end-to-end test.
 
 1. **Founder approval of storage (task 1)** gates every phase 1 write path, in
    core, Paymentus and Sneat Work: core's space fields, the Paymentus
-   entitlement record E, R-C to R-G (including the audit R-G), the indexes,
+   product record E, R-C to R-G (including the audit R-G), the indexes,
    exemptions and TTL, and the `work` extension. The founder reviews them in
-   the plain-English storage review first (R30). The phase 2 fields (R-H, R-D
+   the plain-English storage review first (R30). The phase 2 fields (R-D
    `coverage` and `reported`, R-C `coveredSpaceIDs`) are approved with
    task 16.
 2. **Founder answers to the blocking open questions:** feature OQ-1 (the
@@ -75,7 +75,7 @@ Task 15 owns this end-to-end test.
    - `automatic-tax-on` landed and tagged;
    - scheduled-price-change built;
    - G7 Uncancel;
-   - paymentus `subscription-entitlements` (tasks 20 and 21): the generic
+   - paymentus `space-products` (tasks 20 and 21): the generic
      entitlement record, checkout, generations, reversal outcomes and the
      change hook (R32).
 
@@ -98,7 +98,7 @@ Show the founder:
 - the core fields (`ancestorSpaceIDs`, `ancestors`, `inheritUpward`, child
   counters, `briefRev` and fan-out progress, all on space records) and the
   core backfill;
-- the Paymentus entitlement record E (paymentus `subscription-entitlements`);
+- the Paymentus product record E (paymentus `space-products`);
 - the feature's phase 1 records R-C to R-G, including the audit R-G, its
   24-month TTL and its stored `result`;
 - the indexes, single-field exemptions and collection-group names;
@@ -180,7 +180,7 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
   `plan.payerUserID` or a member of its entitlement space, with no rules
   `get`; no client writes to either.
 - **Indexes.** `parentSpaceID` and `ancestorSpaceIDs` on spaces; the
-  collection groups `workSpaceMonths` (`month`) and `workMemberMonths`
+  collection groups `workMonths` (`month`) and `workMonthUsers`
   (`userID, month`); the collection-group single-field index on
   `ext.deletedAt`, for tombstone recovery.
 - **Exemptions.** R-F `counts.*`, `firstAt`, `lastAt`; R-D `freeMembers.*`;
@@ -288,7 +288,7 @@ The exact window (feature REQ cutover states its invariants):
 
 - **Pro on Paymentus.** Sneat Work's G7 product `swork_pro` with
   `EntitlementSpace` = the Personal Space; the upgrade sheet calls Paymentus's
-  start (`subscription-entitlements` REQ checkout) and reads E. Sneat Work
+  start (`space-products` REQ checkout) and reads E. Sneat Work
   stores no subscription state.
 - **The entitlement-changed hook:** raises R-C `sync.rev`, resets
   `activeSpaceID` on a lapse, and enqueues `WorkPlanSync`.
@@ -396,8 +396,7 @@ Once paymentus `metered-billing` and `buyer-business-billing` are Stable, and
 the phase 2 known issues (feature § Business: known issues) are resolved and
 approved with the phase 2 storage fields, build:
 
-- R-H;
-- `CoverageSync`;
+- `CoverageSync`, reading the company's E for `swork_business`;
 - the gate's billing-scope step and usage reports;
 - the company checkout;
 - the Business pricing on the page.
@@ -441,7 +440,7 @@ the sequence metadata.
 **Depends-On:** 21
 **Status:** planning
 
-Build paymentus `subscription-entitlements` REQ reversal-outcomes:
+Build paymentus `space-products` REQ reversal-outcomes:
 
 - a settled-only reversal sum per payment, with a lost-dispute amount in
   `DisputeFacts` (today `moneymodule/dispute.go` `Withdrawn` and `target.go`
@@ -454,16 +453,16 @@ Build paymentus `subscription-entitlements` REQ reversal-outcomes:
 Tests: Stripe TEST, including a renewal between the task's creation and its
 execution.
 
-### Task 21: Paymentus prerequisite: the generic entitlement record
+### Task 21: Paymentus prerequisite: the generic product record
 
 **Id:** task-21
 **Verifies:** sneat-work-plans#ac:stale-fact-for-old-subscription, sneat-work-plans#ac:pro-null-until-holds, sneat-work-plans#ac:fact-replay-no-double-effect
 **Depends-On:** 1
 **Status:** planning
 
-Build paymentus `subscription-entitlements` (R32):
+Build paymentus `space-products` (R32):
 
-- the record `spaces/{entitlementSpaceID}/ext/paymentus/entitlements/{product}`,
+- the record `spaces/{entitlementSpaceID}/ext/paymentus/products/{productID}`,
   written once per fact, idempotent, with no mode field;
 - subscription generations delivered by G7 and a per-subscription observation
   guard (today `stripesubs/facts.go` `loadFact` compares the product record);

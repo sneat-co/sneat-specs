@@ -488,9 +488,9 @@ Personal Pro is a Paymentus G7 `stripesubs` subscription:
   belongs to an organisation.
 
 **The entitlement is Paymentus data, not Work data** (R32). Paymentus keeps one
-generic entitlement record per entitlement space and product, written only
-from G7 facts (paymentus feature `subscription-entitlements`, plan task 21):
-`spaces/{personalSpaceID}/ext/paymentus/entitlements/{product}`, called **E**
+generic product record per entitlement space and product, written only
+from G7 facts (paymentus feature `space-products`, plan task 21):
+`spaces/{personalSpaceID}/ext/paymentus/products/{productID}`, called **E**
 here. Sneat Work reads E by ID and never writes it. E carries the plan
 (`kind`, `status`, `currentPeriodEnd`, `cancelAt`, `switchTo`,
 `paymentFailed`, `actionInvoiceID`, `payerUserID`), the subscription
@@ -504,7 +504,7 @@ a holding one. Server decisions test this, never `currentPeriodEnd > now`, so
 renewal webhook lag never removes Pro, and a 3DS `incomplete` first payment
 never holds.
 
-**Checkout** is Paymentus's generic start (`subscription-entitlements`): one
+**Checkout** is Paymentus's generic start (`space-products`): one
 checkout at a time per person and product, reusing an open card page,
 **Complete payment** through G7's `HostedInvoiceURL` for an `incomplete` first
 invoice, and `already_holds` for a buyer who holds, which Sneat Work turns into
@@ -527,7 +527,7 @@ start is switched off by configuration until the cutover's verification passes
 
 **Work records are modeless.** Stripe TEST is used only in non-production
 Firebase projects (staging and the emulator). Production sells LIVE only. Each
-environment's Work records (R-C to R-G) and its Paymentus entitlement records
+environment's Work records (R-C to R-G) and its Paymentus product records
 therefore exist once, with no mode
 dimension.
 
@@ -825,16 +825,16 @@ Each allowed action writes, in its own transaction (R20):
    active space that month (R12, R13, R17).
 
 Monthly totals per space are computed outside transactions, for reports only,
-over `workSpaceMonths/{YYYY-MM}/workMemberMonths`. Reports first apply
+over `workMonths/{YYYY-MM}/workMonthUsers`. Reports first apply
 tombstone recovery (REQ archive-and-restore):
 
 - **participants** = `count()` of the R-F documents;
 - **actions** = `sum(actions)` of the R-F documents. `actions` is indexed;
   only `counts.*` is exempted.
 
-Per user: a collection-group query on `workMemberMonths` by
+Per user: a collection-group query on `workMonthUsers` by
 `(userID, month)`. Active spaces in a month: a collection-group query on
-`workSpaceMonths` by `month`. Their acceptance test runs on the
+`workMonths` by `month`. Their acceptance test runs on the
 staging Firestore project with the deployed index configuration, because the
 emulator does not enforce indexes.
 
@@ -857,8 +857,9 @@ descendant from the purchase time until the subscription ends.
   outside any transaction, and updates each space in its own transaction.
   Members' `coveredSpaceIDs` are recomputed by `WorkPlanSync`.
 - **Money.** Prepaid capacity, metering, overage, invoices and VAT numbers
-  belong only to Paymentus (`metered-billing`, `buyer-business-billing`). R-H
-  holds only the entitlement fields that `CoverageSync` mirrors. A
+  belong only to Paymentus (`metered-billing`, `buyer-business-billing`). The
+  company's product record E (`swork_business`) is the entitlement that
+  `CoverageSync` mirrors. A
   reverse-charged EU business pays the full price with €0 VAT (R25).
 - **Launch.** Business does not launch before both Paymentus features are
   Stable (R11).
@@ -879,7 +880,6 @@ none of them is built before task 16.
 
 **Business-only stored fields** (approved with task 16, not task 1):
 
-- R-H;
 - R-D `coverage` and `reported`;
 - R-C `coveredSpaceIDs`;
 - the R-W and R-G basis value `business`.
@@ -916,7 +916,7 @@ proposed for approval.
 
 - **Carbon 3. Children created under a covered company.** A child created
   after the Business purchase has no `coverage` until `CoverageSync` runs
-  again, which today happens only when R-H changes. Its first actions are not
+  again, which today happens only when the company's E changes. Its first actions are not
   reported, and Free members are refused there. The fix direction:
   `CreateChildSpace` copies the parent's R-D `coverage` in the
   creation transaction (+1 read), plus an AC.
@@ -930,7 +930,7 @@ proposed for approval.
 - **Astra 3. Coverage transitions are not authoritative for the write.** A
   post between purchase and `CoverageSync` emits no report. After a
   cancellation, the stale mirror can grant Free access. The fix direction:
-  decide coverage from R-H's effective intervals at write time, or reconcile
+  decide coverage from the company E's effective intervals at write time, or reconcile
   committed actions against them. Test the month's only action on each side of
   both transitions.
 - **Paymentus.** The phase 2 Paymentus specs list their own known issues:
@@ -983,7 +983,7 @@ Sneat Work keeps no timer of its own.
 #### REQ: lifecycle-refunds-disputes
 
 Refunds and disputes go through Paymentus, which owns the outcome (paymentus
-`subscription-entitlements` REQ reversal-outcomes, `refund-lifecycle`). Sneat
+`space-products` REQ reversal-outcomes, `refund-lifecycle`). Sneat
 Work stores no refund, dispute or subscription state; it sees only E.
 
 - **Ends Pro:** a settled full reversal (succeeded refunds, lost disputes and
@@ -1186,7 +1186,7 @@ Sneat Club squads and every other unmarked tree are untouched: no marker and no
 
 Sneat Work states only its commercial terms. Everything else is a reference:
 
-- **Pro:** paymentus `subscription-entitlements` (the entitlement record E,
+- **Pro:** paymentus `space-products` (the product record E,
   checkout, reversal outcomes, the change hook) over G7 `backend/stripesubs`
   (Start, Terms, Facts, Cancel, card update, hosted invoice), plus the
   prerequisite Uncancel.
@@ -1215,8 +1215,8 @@ the `sneat-go-core/firestorepolicy` registry has `team` but no `work`.
 
 - **R31:** nothing is a field of `users/{uid}`; Sneat Work's per-user state is
   the document `users/{uid}/ext/work`.
-- **R32:** the subscription is Paymentus's generic entitlement record E
-  (paymentus `subscription-entitlements`). The former R-A
+- **R32:** the subscription is Paymentus's generic product record E
+  (paymentus `space-products`). The former R-A
   (`proSubscription/current`) and R-B (`proStarts`) are gone, and so is `pro`
   on the plan record.
 - **R33, R35:** no hierarchy or access field on the user record; upward access
@@ -1226,33 +1226,40 @@ the `sneat-go-core/firestorepolicy` registry has `team` but no `work`.
   `PromoteFree` are gone: the first nine are computed from R-D's index.
 - **S1:** no record or key carries a mode.
 
-Collection names are prefixed with `work`, so collection-group queries never
-match another product's subcollections. Phase 1 records are R-C to R-G (plan
+**Naming (R37).** A collection is named for its document IDs: `workUsers`
+and `workMonthUsers` hold user IDs, `workMonths` holds months, and
+`workBillableActions` holds action IDs. The `work` prefix stays because a
+collection ID is global in Firestore: collection-group queries (R-E, R-F),
+single-field exemptions (R-F, R-G) and TTL policies (R-G) apply to every
+collection with that ID. A plain `users` would put R-F's exemptions on the
+root `users` collection, and R-G's TTL on any other `actions`. R-W has none
+of these but is prefixed for consistency. Phase 1 records are R-C to R-G (plan
 task 1); phase 2 fields are approved with plan task 16.
 
 | ID | Path | Fields (example) | Written by | Read by |
 |---|---|---|---|---|
-| E | `spaces/{personalSpaceID}/ext/paymentus/entitlements/swork_pro` | Paymentus's record (paymentus `subscription-entitlements`) | Paymentus only | gate, policy, `WorkPlanSync`, home page labels |
+| E | `spaces/{personalSpaceID}/ext/paymentus/products/swork_pro` | Paymentus's record (paymentus `space-products`) | Paymentus only | gate, policy, `WorkPlanSync`, home page labels |
 | R-C | `users/{uid}/ext/work` | `{entitlementSpaceID:"p_ana", activeSpaceID:"s_backend", activeSpaceChangedMonth:"2026-12", soloSpaceIDs:["s_draft"], sync:{rev:7, at}, syncedRev:7}` | policy, gate (selection), entitlement-changed hook (`sync.rev`, the lapse reset), `WorkPlanSync` (`syncedRev`), settings, cutover | home page labels, policy, gate, `WorkPlanSync` |
 | R-D | `spaces/{S}/ext/work` | `{counts:{free:10, pro:3}, freeMembers:{u_ana:t1, u_ben:t2, …}, lastActiveMonth:"2026-12", deletedAt}` | policy (including at creation), gate, `WorkPlanSync`, cutover, `work` cleanup | gate, policy, `WorkSpaceCleanup` |
-| R-W | `spaces/{S}/ext/work/workMembers/{uid}` | `{joinedAt, counted:true, basis:"free"}`. One per work-space membership, propagated ones included. `basis` is meaningful only while `counted`. | policy, `WorkPlanSync`, gate (actor correction), cutover | gate, policy |
-| R-E | `spaces/{S}/ext/work/workSpaceMonths/{YYYY-MM}` | `{spaceID, rootSpaceID, month, firstActionAt, firstActionBy, firstKind}` | gate, once per space and month | reports |
-| R-F | `spaces/{S}/ext/work/workSpaceMonths/{YYYY-MM}/workMemberMonths/{uid}` | `{userID, month, actions:54, counts:{standup:19, retro:4, list:31, task:0}, firstAt, lastAt}` | gate (read, then set) | reports |
-| R-G | `spaces/{S}/ext/work/workBillableActions/{sha256(actor\|operation\|mutationID)}` | `{actorID, operation, kind, at, month, basis, payloadHash, result:{item:"i1"}, expireAt}`. `result` is at most 1 KiB. | gate, created once | gate (replay) |
+| R-W | `spaces/{S}/ext/work/workUsers/{uid}` | `{joinedAt, counted:true, basis:"free"}`. One per work-space membership, propagated ones included. `basis` is meaningful only while `counted`. | policy, `WorkPlanSync`, gate (actor correction), cutover | gate, policy |
+| R-E | `spaces/{S}/ext/work/workMonths/{YYYY-MM}` | `{spaceID, rootSpaceID, month, firstActionAt, firstActionBy, firstKind}` | gate, once per space and month | reports |
+| R-F | `spaces/{S}/ext/work/workMonths/{YYYY-MM}/workMonthUsers/{uid}` | `{userID, month, actions:54, counts:{standup:19, retro:4, list:31, task:0}, firstAt, lastAt}` | gate (read, then set) | reports |
+| R-G | `spaces/{S}/ext/work/workBillableActions/{actionID}`, where `actionID` = `sha256(actor\|operation\|mutationID)`, the action's identity | `{actorID, operation, kind, at, month, basis, payloadHash, result:{item:"i1"}, expireAt}`. `result` is at most 1 KiB. | gate, created once | gate (replay) |
 
 **Phase 2 fields** (REQ business-coverage):
 
-- R-H `spaces/{companyID}/ext/work/business`:
-  `{status, cancelAtPeriodEnd, generation, since, until}`. Entitlement only, no
-  places. Written by the Business Facts hook, read by `CoverageSync`.
+- No Business plan record in Sneat Work (R32): Business is the company
+  space's product record E, `spaces/{companyID}/ext/paymentus/products/swork_business`,
+  read by `CoverageSync` through the entitlement-changed hook. The former R-H is
+  gone.
 - R-D `coverage` `{companyID, generation, since}` and `reported`
   `{month, generation}`.
 - R-C `coveredSpaceIDs`.
 
 **Indexes and exemptions** (deployed by plan task 5):
 
-- **R-E:** collection-group on `workSpaceMonths.month`.
-- **R-F:** collection-group composite `(userID, month)` on `workMemberMonths`.
+- **R-E:** collection-group on `workMonths.month`.
+- **R-F:** collection-group composite `(userID, month)` on `workMonthUsers`.
   `actions` stays indexed, for `sum()`.
 - **R-D:** collection-group single-field on `ext.deletedAt`, for tombstone
   recovery. It spans every extension document in the database.
@@ -1638,7 +1645,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** TEST traffic on the production host
 **Given** the production host serves Sneat Work in `live`, with the TEST webhook route mounted for other products; Ana holds Pro in production
 **When** a TEST event for `swork_pro` arrives on that route, and staging cancels its own TEST subscription for Ana
-**Then** production writes no entitlement record and calls no Sneat Work hook, and Ana's production E, R-C, R-W and R-D are unchanged
+**Then** production writes no product record and calls no Sneat Work hook, and Ana's production E, R-C, R-W and R-D are unchanged
 
 ### AC: pro-checkout-prices
 
@@ -1926,7 +1933,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** LIVE Pro before the window ends
 **Given** the production host before the cutover verify passes
 **When** a user opens the upgrade sheet
-**Then** Pro checkout is unavailable in production and no entitlement record is created; on staging the same request opens a checkout
+**Then** Pro checkout is unavailable in production and no product record is created; on staging the same request opens a checkout
 
 ### AC: business-two-units
 
@@ -2000,8 +2007,8 @@ scaffolded by the plan task that owns each AC.
 | Monthly and annual pricing | pro-checkout-prices ✱, period-change-at-renewal | 1 | 9 (after scheduled-price-change) |
 | VAT-inclusive checkout | pro-checkout-prices ✱ (paymentus `vat` automatic tax) | 1 | 9 |
 | Business VAT registration and reverse charge | paymentus `buyer-business-billing` ACs | 2 | 14, 16 |
-| Payment webhook idempotency | fact-replay-no-double-effect ✱, stale-fact-for-old-subscription ✱, test-live-isolated ✱, host-mode-mismatch-refused; paymentus `subscription-entitlements` ACs | 1 | 6, 9, 21 |
-| Duplicate checkouts | paymentus `subscription-entitlements` two-tabs-one-subscription, abandoned-checkout-keeps-plan | 1 | 21 |
+| Payment webhook idempotency | fact-replay-no-double-effect ✱, stale-fact-for-old-subscription ✱, test-live-isolated ✱, host-mode-mismatch-refused; paymentus `space-products` ACs | 1 | 6, 9, 21 |
+| Duplicate checkouts | paymentus `space-products` two-tabs-one-subscription, abandoned-checkout-keeps-plan | 1 | 21 |
 | Server-side entitlement enforcement | unclassified-route-refused ✱, reorder-refused-keeps-order ✱, archived-space-refuses ✱, shared-list-non-member ✱, audit-and-counters-atomic ✱, lost-response-retry ✱, conflicting-mutation-id ✱, monthly-totals, new-space-created-with-state ✱, maintenance-refuses-work-writes, cutover-user-across-two-trees ✱, cutover-leaves-club-untouched | 1 | 6, 7, 8 |
 | Home page and pricing | home-page-one-read ✱, home-page-one-read-pro ✱, pricing-page-content, price-contract-verified | 1 | 11, 12, 13 |
 | Business units and usage | business-two-units ✱, business-covered-not-counted ✱, mid-month-business-purchase ✱, pro-only-activity-billed ✱, home-page-covered-one-read | 2 | 16 |

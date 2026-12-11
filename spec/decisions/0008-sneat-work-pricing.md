@@ -193,6 +193,8 @@ are marked, and a later ruling wins.
     probably".
 36. On updating member briefs when a space changes: "Updateding members with
     space brief should be a task that run bach updates"
+37. On the generic record's path: "Why `/entitlements/{product}` ? Why not
+    `/products/{product}`? The collection name and ID meaning should match"
 
 The fleet VAT principle is from the brief (§3), in the founder's words: "All
 advertised product prices are inclusive of applicable VAT, regardless of
@@ -327,7 +329,7 @@ None observed yet.
 
 - [`sneat-work-plans`](../features/sneat-work-plans/README.md) (this repo): implements this decision.
 - `space-hierarchy-and-admission` (sneat-core-modules): nesting, upward membership, child counters, brief status sync and the admission port, the prerequisites.
-- `subscription-entitlements` (paymentus): the generic entitlement record Pro is read from (R32), a phase 1 prerequisite.
+- `space-products` (paymentus): the generic product record Pro is read from (R32), a phase 1 prerequisite.
 - `metered-billing` and `buyer-business-billing` (paymentus): the phase 2 prerequisites.
 - `advertised-prices-include-vat` (backstage rule): the fleet VAT principle.
 
