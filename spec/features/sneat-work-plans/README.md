@@ -1007,7 +1007,9 @@ It follows the existing `ai_telemetry.events` pattern (sneat-core-modules
 `aicloud/telemetry`, sneat-go `pkg/modules/aicloud/telemetry.go`): Pub/Sub
 with a BigQuery subscription (`--use-table-schema`, a dead-letter topic),
 partitioned by day on `occurred_at`, clustered by `space_id` and `user_id`,
-and kept 24 months by partition expiry (R50; former OQ-21).
+and kept 24 months by partition expiry (R50; former OQ-21), set as 730 UTC
+days (`partition_expiration_days = 730`), the value every retention rule
+here uses.
 
 - **Identity.** `action_id` = `base62(sha256(spaceID, actorID, operation,
   mutationID))`, each field length-prefixed so no field can shift into the
@@ -1087,7 +1089,7 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   once its row was accepted by Pub/Sub or written to BigQuery. A row Pub/Sub
   accepted reaches the table after delivery (or the dead-letter replay),
   which is why the report waits for delivery (below); the coverage holds
-  for months still inside the 24-month retention, and a month retained in
+  for months whose every UTC day is inside the 730-day retention, and a month retained in
   `activeMonths` past it has no rows to report anyway. R49's commit
   decision stays based on the transaction's R-D read. So the BigQuery
   billing report can never miss a billable space-month; a row lost later in the month costs audit detail
