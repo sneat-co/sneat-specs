@@ -195,6 +195,9 @@ are marked, and a later ruling wins.
     space brief should be a task that run bach updates"
 37. On the generic record's path: "Why `/entitlements/{product}` ? Why not
     `/products/{product}`? The collection name and ID meaning should match"
+38. On new collections: "We should not have new root level collections". Told
+    that `workUsers` and the rest sit under `spaces/{S}/ext/work/` and why the
+    prefix exists: "Keep work prefix".
 
 The fleet VAT principle is from the brief (§3), in the founder's words: "All
 advertised product prices are inclusive of applicable VAT, regardless of

@@ -1226,7 +1226,12 @@ the `sneat-go-core/firestorepolicy` registry has `team` but no `work`.
   `PromoteFree` are gone: the first nine are computed from R-D's index.
 - **S1:** no record or key carries a mode.
 
-**Naming (R37).** A collection is named for its document IDs: `workUsers`
+**No new root-level collections (R38).** Every proposed path starts at an
+existing root, `users/{uid}` or `spaces/{S}`, and sits under that document's
+`ext/{extension}`: `ext/work` for Sneat Work, `ext/paymentus` for E. The
+subcollections below are nested there.
+
+**Naming (R37, R38: keep the `work` prefix).** A collection is named for its document IDs: `workUsers`
 and `workMonthUsers` hold user IDs, `workMonths` holds months, and
 `workBillableActions` holds action IDs. The `work` prefix stays because a
 collection ID is global in Firestore: collection-group queries (R-E, R-F),
