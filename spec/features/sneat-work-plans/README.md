@@ -613,8 +613,10 @@ Personal Space when R-C was created, is found. When whether E holds changes,
 it also raises `sync.rev`, resets `activeSpaceID` on a lapse (REQ
 active-space), and enqueues `WorkPlanSync` (REQ concurrency-and-convergence);
 a renewal, a scheduled switch or a cancel-at-period-end changes nothing in
-Work. `entitlementSpaceID` is `""` until E is first written: the gate, `Admit`
-and the home page then skip the E read, because E cannot exist.
+Work. `entitlementSpaceID` is `""` until the hook first resolves a payer for
+the user: the gate, `Admit` and the home page then skip the E read. A
+support allocation's payer-less E may already exist, but it grants nothing,
+so no holding entitlement can exist for that user before then.
 
 **LIVE checkout opens only after the cutover.** In production, Sneat Work's Pro
 start is switched off by configuration until the cutover's verification passes
@@ -1168,7 +1170,10 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   - An incident whose months are still unknown holds every open month. A
   January incident therefore never holds a December that has drained.
   Otherwise the report says `incomplete` and is rerun; an incident whose
-  rows expired unconfirmed keeps its months open. Direct writes do not
+  rows expired unconfirmed keeps its months open. A month any of whose UTC
+  days is past the 24-month partition expiry is reported `not_retained`,
+  never as final, so a historical rerun cannot return a partial month as
+  complete. Direct writes do not
   pass through Pub/Sub and need no check. The operator owns
   dead-letter replay. A row replayed after a final report reopens that
   month: the report is rerun, and phase 2 sends the difference as Paymentus

@@ -669,7 +669,9 @@ Build paymentus `space-products` (R32):
   deletion at each of the command's pauses; a rerun after a lost create
   response, past the idempotency window, binds the existing subscription;
   a rerun after a confirmed failure, its cleanup and the space's deletion
-  stops without creating; a rerun after its first `incomplete` fact sees
+  stops without creating; a rerun with a different customer after the
+  idempotency window finds the first subscription by the ref search and
+  stops; a rerun after its first `incomplete` fact sees
   `plan.ref` and creates nothing, and a fresh allocation is refused while
   the plan is `incomplete` or holds); fact application reads the
   entitlement space and skips a deleted one (test: a delayed fact, ended
@@ -756,9 +758,16 @@ reviewed as code:
   only when the stored `briefFanout.afterUserID` equals the task's own
   cursor: a stored cursor ahead of the task's means its batch already
   committed, and it stops; a stored cursor behind the task's means its
-  predecessor has not committed yet, and it retries until 5 minutes old
-  (tests: a continuation delivered before its predecessor commits; one whose
-  predecessor aborted, which is redelivered and resumes the chain); the
+  predecessor has not committed yet, and it retries until 5 minutes old,
+  then stops. Continuations are unnamed tasks (no name deduplication), so
+  every attempt of a batch enqueues its own: a predecessor that aborts and
+  commits on a later retry enqueues a fresh continuation from the cursor it
+  committed, and the queue retries batches without limit, with the
+  oldest-task-age alert (tests: a continuation delivered before its
+  predecessor commits; one whose predecessor aborted, which is redelivered
+  and resumes the chain; a predecessor that recovers after the early
+  continuation stopped at 5 minutes, whose fresh continuation finishes the
+  chain and clears `briefFanout`); the
   brief-change commit sets `briefFanout` with an empty cursor and
   `affectsRank` (true for archive and restore, false for a rename, R51; a
   rename that supersedes an unfinished chain whose `affectsRank` is true
@@ -856,8 +865,9 @@ Tests, with fakes for both sinks and an injected clock:
   different `insertId`s;
 - a committed December action retried in January is a replay: no January
   row, `activeMonths` unchanged;
-- the report: a pending December message blocks December while a
-  January-only backlog does not; with that message the space's first
+- the report: a month whose first UTC day's partition has expired is
+  flagged `not_retained`, never final, while R-D still lists it; a pending
+  December message blocks December while a January-only backlog does not; with that message the space's first
   December action, Pub/Sub's acceptance lets `activeMonths` gain December
   while BigQuery is still empty, the report stays incomplete, and the
   delivery then puts the space in December's report; a row sampled at 23:59:59 on 31 December
