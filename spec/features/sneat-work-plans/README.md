@@ -1231,7 +1231,11 @@ existing root, `users/{uid}` or `spaces/{S}`, and sits under that document's
 `ext/{extension}`: `ext/work` for Sneat Work, `ext/paymentus` for E. The
 subcollections below are nested there.
 
-**Naming (R37, R38: keep the `work` prefix).** A collection is named for its document IDs: `workUsers`
+**Naming (R37, R38: keep the `work` prefix; backstage
+`rule:firestore-collection-naming`).** Extension sub-collections carry the
+extension prefix because a Firestore collection ID is global: indexes,
+exemptions, TTL policies and collection-group queries apply to every
+collection with that ID. A collection is named for its document IDs: `workUsers`
 and `workMonthUsers` hold user IDs, `workMonths` holds months, and
 `workBillableActions` holds action IDs. The `work` prefix stays because a
 collection ID is global in Firestore: collection-group queries (R-E, R-F),
