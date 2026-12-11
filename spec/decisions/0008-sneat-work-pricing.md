@@ -78,7 +78,9 @@ The specification is the
     a space, only the first 9 by join order may do billable work there. It is
     checked at the billable action, never at join, and Pro actors are never
     refused;
-  - **an audit of every billable action, with counters per month (R20).**
+  - **a record of which spaces were active each month, and who made them
+    active (R42), and an audit of every billable action in BigQuery (R43);
+    counts are computed there.**
 - **Business yearly.** It buys space places in advance at 10 months' price, and
   active spaces beyond them are billed monthly (R10).
 - **Launch order.** Free and Personal Pro launch first. Business follows when
@@ -201,6 +203,21 @@ are marked, and a later ruling wins.
 39. On the monthly records: "Do we really need both workMonths/{YYYY-MM} and
     workMonths/{YYYY-MM}/workMonthUsers/{uid} or can simply have
     workMonthUsers/{YYYY-MM}-{uid} ?"
+40. On per-action counts: "Do we really need count of actions? For report we
+    can offload workBillableActions to bigQuery? I dob;t we need number of
+    actions in UI?"
+41. On the audit record: "I'd have workBillableActions as no data record. We
+    have month and uid in the key"
+42. Superseding R39 to R41: "Do we even need UID? All we need to know if space
+    was active. Would `spaces/s_backend/ext/work/workMonths/2026-12` do? We
+    can have userIDs []string there to mark what users were active." One
+    record per space and month; no per-action audit and no counters. This
+    supersedes R20's "audit of billable actions and counters per month".
+43. Amending R42: "No, we keep the audit collection
+    spaces/s_backend/ext/work/workBillableActions/{action_id} - or maybe store
+    it do BigQuery directly? I think BigQuery is much better for audit
+    records". The audit is a BigQuery table written by the backend after
+    commit; nothing per action is stored in Firestore.
 
 The fleet VAT principle is from the brief (§3), in the founder's words: "All
 advertised product prices are inclusive of applicable VAT, regardless of
@@ -314,7 +331,7 @@ lost because hundreds of members of a company space do not mean collaboration
 - **Sneat Work gains a backend.** It holds:
   - the admission policy;
   - the billable-action gate;
-  - the audit and counters;
+  - the monthly activity record and the BigQuery audit;
   - the Pro product.
 
   Where that backend lives is an open question.

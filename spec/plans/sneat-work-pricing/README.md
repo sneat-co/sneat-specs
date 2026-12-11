@@ -24,7 +24,7 @@ It spans these repos:
 - sneat-co/contactus (grant paths, upward propagation, removal,
   archive_contact);
 - sneat-co/sneat-go-core (the `work` extension registration);
-- sneat-co/sneat-firebase (rules, indexes, TTL, exemptions);
+- sneat-co/sneat-firebase (rules, indexes, exemptions);
 - `sneat-work/backend`, a new Go module in sneat-co/sneat-work (R29);
 - github.com/sneat-co/meetingus and sneat-co/listus (write classification);
 - sneat-co/sneat-go (wiring only);
@@ -56,8 +56,8 @@ Task 15 owns this end-to-end test.
 
 1. **Founder approval of storage (task 1)** gates every phase 1 write path, in
    core, Paymentus and Sneat Work: core's space fields, the Paymentus
-   product record E, R-C, R-D, R-W, R-F and R-G (including the audit R-G), the indexes,
-   exemptions and TTL, and the `work` extension. The founder reviews them in
+   product record E, R-C, R-D, R-E and R-W, the indexes,
+   exemptions, and the `work` extension. The founder reviews them in
    the plain-English storage review first (R30). The phase 2 fields (R-D
    `coverage` and `reported`, R-C `coveredSpaceIDs`) are approved with
    task 16.
@@ -99,8 +99,10 @@ Show the founder:
   counters, `briefRev` and fan-out progress, all on space records) and the
   core backfill;
 - the Paymentus product record E (paymentus `space-products`);
-- the feature's phase 1 records R-C, R-D, R-W, R-F and R-G, including the audit R-G, its
-  24-month TTL and its stored `result`;
+- the feature's phase 1 records R-C, R-D, R-E (the month record) and R-W;
+- the BigQuery audit: dataset `sneat_work`, table `billable_actions` and its
+  dedup view, the Pub/Sub topic and subscription, and its retention
+  (feature OQ-21). This is new infrastructure;
 - the indexes, single-field exemptions and collection-group names;
 - the `work` extension registration.
 
@@ -133,6 +135,8 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
   `write_gate_unavailable`;
 - maintenance refusals for marked spaces and named trees;
 - restore refused under an archived parent; the status fan-out is task 22;
+- the gate's `AfterCommit`, called once after a successful commit and never
+  inside the transaction;
 - the deferred cleanup outcome;
 - `SwitchTeam` preparing removal and grant against one in-memory view;
 - the Club squads backfill (no `inheritUpward`).
@@ -168,7 +172,7 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
   creation.
 - Declare the marker, so a host without the policy fails at startup.
 
-### Task 5: Rules, indexes and TTL in sneat-firebase
+### Task 5: Rules, indexes and exemptions in sneat-firebase
 
 **Id:** task-5
 **Verifies:** sneat-work-plans#ac:home-page-one-read
@@ -180,17 +184,16 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
   `plan.payerUserID` or a member of its entitlement space, with no rules
   `get`; no client writes to either.
 - **Indexes.** `parentSpaceID` and `ancestorSpaceIDs` on spaces; the
-  collection group `workMonthUsers` (`month`, and `(userID, month)`); the collection-group single-field index on
+  collection group `workMonths` (`month`); the collection-group single-field index on
   `ext.deletedAt`, for tombstone recovery.
-- **Exemptions.** R-F `counts.*`, `firstAt`, `lastAt`; R-D `freeMembers.*`;
-  every R-G field but `expireAt`. The TTL on R-G `expireAt`.
+- **Exemptions.** R-E `userIDs`; R-D `freeMembers.*`. No TTL.
 - **Test.** The `monthly-totals` AC runs against the deployed configuration
   on staging.
 
-### Task 6: Sneat Work backend: policy, gate, audit and limits
+### Task 6: Sneat Work backend: policy, gate, activity and limits
 
 **Id:** task-6
-**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:archived-space-refuses, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:solo-team-delete, sneat-work-plans#ac:audit-and-counters-atomic, sneat-work-plans#ac:lost-response-retry, sneat-work-plans#ac:conflicting-mutation-id, sneat-work-plans#ac:monthly-totals
+**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:archived-space-refuses, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:solo-team-delete, sneat-work-plans#ac:activity-commits-with-action, sneat-work-plans#ac:monthly-totals
 **Depends-On:** 2, 3, 4, 22
 **Status:** planning
 
@@ -203,13 +206,13 @@ In `sneat-work/backend` (R29), build:
   participant (core's deferred outcome) with `WorkSpaceCleanup` and tombstone
   recovery.
 - **The billable gate** as a core `WriteGate`: the classification table, the
-  mutation-ID audit, replay results, the monthly counters, the in-memory
+  mutation-ID requirement, the month record R-E, the in-memory
   actor correction (plan and status), and typed refusals with HTTP status.
 
 **Protocols specified here, reviewed as code:**
 
 - **Read-before-write.** Every policy and gate call reads by ID in its
-  prepare phase (two `GetMulti` calls in the gate: R-C, R-D, R-W, R-G, R-F;
+  prepare phase (two `GetMulti` calls in the gate: R-C, R-D, R-W, R-E;
   then E, and for a Free actor the user record and space records), and
   writes only in apply.
 - **Status correction.** Where a space record's `status` differs from a
@@ -226,12 +229,43 @@ restore sequences.
 ### Task 7: Wire the policy and gate; classify every write route
 
 **Id:** task-7
-**Verifies:** sneat-work-plans#ac:unclassified-route-refused, sneat-work-plans#ac:host-mode-mismatch-refused, sneat-work-plans#ac:reorder-refused-keeps-order, sneat-work-plans#ac:shared-list-non-member, sneat-work-plans#ac:non-work-space-not-counted, sneat-work-plans#ac:admin-actions-unbillable
+**Verifies:** sneat-work-plans#ac:lost-response-retry, sneat-work-plans#ac:conflicting-mutation-id, sneat-work-plans#ac:unclassified-route-refused, sneat-work-plans#ac:host-mode-mismatch-refused, sneat-work-plans#ac:reorder-refused-keeps-order, sneat-work-plans#ac:shared-list-non-member, sneat-work-plans#ac:non-work-space-not-counted, sneat-work-plans#ac:admin-actions-unbillable
 **Depends-On:** 6
 **Status:** planning
 
 - Register meetingus and listus classifications, and every other module write
   route mounted on the Sneat Work host.
+- **Item IDs derived from the mutation ID** (feature REQ monthly-activity, R42),
+  through one core helper, `DerivedItemID(actorID, mutationID, i, length)`,
+  next to `dal4spaceus.GenerateNewSpaceModuleItemKey`. Found today (all random
+  except where the client sends an ID; all but lists are entries inside a
+  parent document, so a retry checks the parent's array):
+  - scrum task add (meetingus `scrumus/facade4scrumus/add_task.go:58-66`):
+    `rand.Int31n(9999)`, and its collision check never retries (the
+    `continue` at line 62 is in the inner loop). The client's `task` ID is
+    used when sent, and duplicates are skipped already. Fix: derive the ID
+    when absent.
+  - scrum comment add (`add_comment.go:62,73`): `random.ID`. Fix: derive, and
+    skip an existing ID.
+  - retro item add (`retrospectus/facade4retrospectus/add_retro_item.go:85-97`):
+    `random.ID(5)`; the space path appends with `ArrayUnion`, so a retry
+    duplicates the item, and its response returns the retro ID, not the
+    item's (line 247). Fix: derive, check membership before appending, and
+    return the item ID.
+  - list item create (listus `facade4listus/random_id.go:12-22`): the
+    client's `id` is used, but a colliding one is silently replaced by a
+    random ID. Fix: derive when absent, and treat an existing ID as already
+    applied.
+  - list create (`facade4listus/list_create.go:44-61`), its own document:
+    `random.ID(2)`; a retry fails with "duplicate title". Fix: derive the
+    list ID, and return success when the document exists.
+  - movie watch (`movie_watch.go:60`): server-side `random.ID(12)`. Fix:
+    derive.
+  - list template apply: already idempotent through its receipt
+    (`list_template_apply.go:128`); unchanged.
+- Any other billable operation that is not naturally idempotent (a toggle or
+  an increment) gets the same treatment; the route-classification guard test
+  lists them.
 - Put every module write on a guarded runner:
   - meetingus `RunMeetingWorker` calls `RunGuardedWrite`. It carries every
     standup write, and today no meetingus write uses a `dal4spaceus` runner;
@@ -499,6 +533,27 @@ reviewed as code:
 Tests (emulator): 1,200 members; a batch interrupted after its commit and
 redelivered; a superseding revision mid-chain; a follower run before the
 transition's commit is visible.
+
+### Task 23: The BigQuery audit of billable actions
+
+**Id:** task-23
+**Verifies:** sneat-work-plans#ac:audit-row-after-commit
+**Depends-On:** 1, 6
+**Status:** planning
+
+Feature REQ monthly-activity, R43:
+
+- the `AuditSink` interface in `sneat-work/backend`, published from the
+  gate's `AfterCommit`, with a 300 ms bound, logging failures;
+- the Pub/Sub adapter in sneat-go, wired like `pkg/modules/aicloud/telemetry.go`
+  (wire only);
+- `bigquery.sql` for dataset `sneat_work`, table `billable_actions`
+  (partitioned by day on `occurred_at`, clustered by `space_id, user_id`) and
+  view `billable_actions_dedup`, applied in the EU region per project, with
+  the topic, the BigQuery subscription with `--use-table-schema`, a
+  dead-letter topic and narrow IAM, as `aicloud/telemetry/README.md` does;
+- tests: a fake sink for the AC, and 100% statement coverage of the sink
+  package.
 
 ## Open Questions
 
