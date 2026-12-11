@@ -277,7 +277,7 @@ restore sequences.
   route mounted on the Sneat Work host.
 - **Item IDs derived from the mutation ID** (feature REQ monthly-activity, R42),
   through one core helper, `DerivedItemID(actorID, mutationID, i, length)`
-  with `length` at least 8, next to
+  with `length` 16 for every new item and list, next to
   `dal4spaceus.GenerateNewSpaceModuleItemKey`, and the same function in
   TypeScript for the app, shipped before the cutover. Each worker returns
   `Replayed` with the existing IDs when every item it would create already
@@ -305,11 +305,10 @@ restore sequences.
     applied.
   - list create (`facade4listus/list_create.go:44-61`), its own document:
     `random.ID(2)`; a retry fails with "duplicate title". Fix: derive the
-    list ID with 8 characters (existing lists keep theirs), and return
-    `Replayed` when the document exists with the requested title; a
-    different title is 409 `item_id_conflict`. Test, with a stubbed hash, two
-    distinct intents forced to one ID: the second answers 409, and the first
-    list is untouched.
+    list ID with 16 characters (existing lists keep theirs), and return
+    `Replayed` when the document exists. Tests: a genuine retry after the
+    list was renamed is a replay; two intents whose IDs share an 8-character
+    prefix are two lists.
   - movie watch (`movie_watch.go:60`): server-side `random.ID(12)`. Fix:
     derive.
   - toggles (scrum `thumb_up_task`, retro `vote_item`): write the actor's own
@@ -445,8 +444,9 @@ limits file, and add the CI test that fails on drift.
 - The refusal sheet, with switch through `SwitchTeam`.
 - Intent kept with its mutation ID, and resumed after checkout.
 - Paused and setting-up states, and the home page: the spaces list from 1
-  read, then the plan labels from 2 more reads by ID (R-C and E; 1 when R-C
-  has no `entitlementSpaceID`), including rules reads, measured separately.
+  read, then the plan labels, including rules reads, measured separately: 1
+  read before any checkout (R-C), 2 with a pending checkout or as the payer
+  (R-C and E), 3 after a failed first checkout (plus the rules lookup).
 - The active-space setting (once per UTC month) in settings.
 - The dunning banner and "Pro until".
 
@@ -631,8 +631,10 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   base table (pruned), repeats removed after the filter, each candidate
   space-month confirmed against R-D `activeMonths` (1 read per candidate
   space); the report runs on or after the 2nd of M+1, only when the
-  subscription's oldest unacknowledged message was published after M and no
-  dead-letter message predates the end of M, else `incomplete`; a month in
+  subscription is drained to the cutoff (end of M plus 1 minute: no
+  undelivered message, or the oldest published after it) and the dead-letter
+  replay subscription holds no row with `occurred_at` in M, else
+  `incomplete`; a month in
   `activeMonths` is confirmed however old; an absent month is a phantom
   unless `activeMonths` is full and the month predates its oldest entry, or
   R-D is gone: then `unverifiable`; a replayed dead-letter row reruns the
@@ -646,7 +648,10 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   `billable_actions_dedup` (one row per `action_id`, computed `month` =
   `DATE_TRUNC(DATE(occurred_at), MONTH)`), applied in the EU region per
   project, with the topic, the BigQuery subscription with
-  `--use-table-schema`, a dead-letter topic with an alert, and narrow IAM
+  `--use-table-schema`, a dead-letter topic with an alert and a replay
+  subscription on it (retained 7 days; the operator may pull, republish to
+  the main topic, and acknowledge after delivery, rehearsed on staging),
+  provisioned before forwarding is enabled, and narrow IAM
   (publish on the topic; BigQuery Data Editor on the table only), as
   `aicloud/telemetry/README.md` does;
 - alerts on `work_audit_write_failed` and on routine `work_audit_failover`.
@@ -669,7 +674,10 @@ Tests, with fakes for both sinks and an injected clock:
 - a committed December action retried in January is a replay: no January
   row, `activeMonths` unchanged;
 - the report: a pending December message blocks December while a
-  January-only backlog does not; a dead-letter message from December
+  January-only backlog does not; a row sampled at 23:59:59 on 31 December
+  and published on 1 January blocks December while pending; an empty
+  subscription counts as drained; a December row dead-lettered in January
+  blocks December; a dead-letter message from December
   blocks it; a phantom candidate excluded; a space active once, 13 months
   ago, still confirmed; a space with 13 active months whose oldest is
   `unverifiable`; a deleted space `unverifiable`; a late replayed row

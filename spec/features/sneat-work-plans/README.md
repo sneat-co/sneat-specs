@@ -1003,12 +1003,14 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   not in `activeMonths` is a phantom and is not billed. Phase 2 charges the
   confirmed pairs through Paymentus metering (REQ business-usage-report).
 - **When a month's report is final.** Rows Pub/Sub accepted can still be
-  undelivered or in the dead-letter topic. The report for month M runs on
-  or after the 2nd of M+1 (UTC), and only when the BigQuery subscription's
-  oldest unacknowledged message was published after the end of M (so every
-  message of M has been delivered, whatever later traffic is pending) and
-  the dead-letter subscription holds no message published before the end
-  of M; otherwise it reports `incomplete` and is rerun. Direct writes do not
+  undelivered or in the dead-letter topic. A row's `occurred_at` can precede
+  its publish by up to the attempt's bound (about 3 seconds), so the
+  delivery cutoff for month M is the end of M plus 1 minute. The report for
+  M runs on or after the 2nd of M+1 (UTC), and only when the BigQuery
+  subscription is drained up to the cutoff (it has no undelivered message,
+  or its oldest undelivered message was published after the cutoff) and
+  the dead-letter replay subscription holds no row whose `occurred_at` is
+  in M; otherwise it reports `incomplete` and is rerun. Direct writes do not
   pass through Pub/Sub and need no check. The operator owns
   dead-letter replay. A row replayed after a final report reopens that
   month: the report is rerun, and phase 2 sends the difference as Paymentus
@@ -1041,8 +1043,8 @@ every retry, and refused with 400 when missing.
 
 - **Derived IDs.** Modules derive the IDs of the items they create from it,
   `base62(sha256(actorID | mutationID | i))`, where `i` is the item's index
-  in the request, at least 8 characters (about 47 bits), so two distinct
-  intents do not collide in practice. Existing items keep their IDs. The
+  in the request, 16 base62 characters (about 95 bits) for every new item
+  and list, so two distinct intents never collide in practice. Existing items keep their IDs. The
   actor is part of the derivation, so two users can never collide.
 - **Replay.** A retried create finds its items already present, changes
   nothing, returns the same IDs, and reports a replay to the runner (core
@@ -1056,20 +1058,18 @@ every retry, and refused with 400 when missing.
   existing item at a derived ID is then a replay, even if someone has edited
   it since, so a retry never creates a second item. The app ships the shared
   function before the cutover.
-- **A collision of distinct intents** at 8 characters is not expected in
-  practice. Where a module can tell (a list's title is unique in its space),
-  an existing item that does not match the request is refused with 409
-  `item_id_conflict` and left untouched; nothing is silently dropped or
-  replaced.
+- **Replay is decided by the ID alone,** never by comparing content, so a
+  genuine retry after someone renamed or edited the item is still a replay.
 - **Updates, moves, reorders and deletes** are last-writer-wins, as today:
   a retried update re-applies its absolute values. A write that changes no
   persisted value (an update to the stored value, a reorder to the current
   order, an actor-keyed vote already in that state) is reported as a
-  replay too, so its retry in a new month adds no month and no row. If another user edited
-  the item in between, the retry overwrites that edit, exactly as the
-  original request arriving late would. No module has version
-  preconditions today, and adding them is out of scope. A retried delete of
-  an absent item is a replay.
+  replay too, so its retry in a new month adds no month and no row. If
+  another user edited the item in between, the retry overwrites that edit,
+  exactly as the original request arriving late would; likewise a retried
+  create whose item another user deleted in between creates it again. No
+  module has version preconditions today, and adding them is out of scope
+  (held for the founder). A retried delete of an absent item is a replay.
 
 The modules' current ID generation and the change each needs are in plan
 task 7.
@@ -1534,7 +1534,7 @@ apart from document writes.
 
 | Operation | Reads (by ID, in the transaction) | Writes | Tasks |
 |---|---|---|---|
-| Home page | 1 for the spaces list; +2 for plan labels (R-C, E) | 0 | 0 |
+| Home page | 1 for the spaces list; plan labels +1 before any checkout (R-C), +2 with a pending checkout or as the payer (R-C, E), +3 after a failed first checkout (with the rules lookup) | 0 | 0 |
 | Grant into a work space (accept, add, SSO) | user and space (core, today), then **+4**: R-C, E, S's R-D, the user's R-W. **Free user:** +1 to 2 space records (status correction). **+2 per space whose counted state changes** (its R-D and R-W), and on a setup transition the creator's user record, R-C, E and R-W (+4; +k space records for a Free creator). Core's propagation adds its own reads per ancestor (core REQ upward-membership) | **+3**: R-C, R-W, R-D. **+1 R-W per propagated ancestor** (counted false). **+2 per space whose counted state changes**. **+1** creator's R-C on a setup transition | 0 |
 | Create a space | + parent, by core; **+1** the creator's R-C | R-D + the creator's R-W + R-C (`soloSpaceIDs`), with the space (**+3**) | 0 |
 | Refused grant | as above, up to the refusal | 0 | 0 |
@@ -2046,7 +2046,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** other entitlement states
 **Given** the same user, once with a pending first checkout and once after a failed first checkout
 **When** the home page renders cold
-**Then** the labels cost 2 reads (R-C and E, authorised by `pending.payerUserID`) with a pending checkout, and 2 reads plus 1 rules lookup after a failed first checkout
+**Then** the labels cost 2 reads (R-C and E, authorised by `pending.payerUserID`) with a pending checkout or as the payer, and 3 after a failed first checkout (R-C, E, and the rules lookup of the entitlement space)
 
 ### AC: home-page-one-read-pro
 
