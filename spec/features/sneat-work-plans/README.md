@@ -527,7 +527,7 @@ start is switched off by configuration until the cutover's verification passes
 
 **Work records are modeless.** Stripe TEST is used only in non-production
 Firebase projects (staging and the emulator). Production sells LIVE only. Each
-environment's Work records (R-C to R-G) and its Paymentus product records
+environment's Work records (R-C, R-D, R-W, R-F and R-G) and its Paymentus product records
 therefore exist once, with no mode
 dimension.
 
@@ -820,13 +820,15 @@ Each allowed action writes, in its own transaction (R20):
 2. **R-F**, the actor's counter for the month. It was read first, so
    `firstAt` is kept, and `counts.{kind}`, the total `actions` and `lastAt` are
    set.
-3. On the space's first billable action of the month, **R-E** is
-   created and R-D's `lastActiveMonth` is set. This is what makes S an
-   active space that month (R12, R13, R17).
+3. On the space's first billable action of the month, R-D's
+   `lastActiveMonth` is set. This is what makes S an active space that month
+   (R12, R13, R17). There is no per-space month record (R39).
 
 Monthly totals per space are computed outside transactions, for reports only,
-over `workMonths/{YYYY-MM}/workMonthUsers`. Reports first apply
-tombstone recovery (REQ archive-and-restore):
+over S's `workMonthUsers` documents of that month: a range scan on the
+document ID prefix `{YYYY-MM}-`, which needs no index, since IDs sort by month
+within a space. Reports first apply tombstone recovery (REQ
+archive-and-restore):
 
 - **participants** = `count()` of the R-F documents;
 - **actions** = `sum(actions)` of the R-F documents. `actions` is indexed;
@@ -834,7 +836,7 @@ tombstone recovery (REQ archive-and-restore):
 
 Per user: a collection-group query on `workMonthUsers` by
 `(userID, month)`. Active spaces in a month: a collection-group query on
-`workMonths` by `month`. Their acceptance test runs on the
+`workMonthUsers` where `month` = M, grouped by parent space. Their acceptance test runs on the
 staging Firestore project with the deployed index configuration, because the
 emulator does not enforce indexes.
 
@@ -898,8 +900,8 @@ gate:
    it has a 60-second delay;
 2. sets `reported` in its transaction.
 
-When the task runs, it re-reads R-E and R-D and reports to Paymentus only if
-the transaction committed. Otherwise it does nothing. Nothing is lost if the
+When the task runs, it re-reads R-D and reports to Paymentus only if the
+transaction committed (R-D `reported` shows it). Otherwise it does nothing. Nothing is lost if the
 dispatch or the commit fails: a failed enqueue fails the transaction, and the
 user retries.
 
@@ -1038,7 +1040,7 @@ When Pro stops holding:
   2. **Before the commit**, it enqueues an unnamed `WorkSpaceCleanup` task for
      the space, delayed 5 minutes. A Firestore transaction cannot commit after
      270 seconds, so the task sees the final outcome:
-     - with the tombstone, it deletes R-E, R-F and R-G in batches of 450, and
+     - with the tombstone, it deletes R-F and R-G in batches of 450, and
        R-D last;
      - with no tombstone, that attempt failed, and it does nothing.
 
@@ -1225,6 +1227,10 @@ the `sneat-go-core/firestorepolicy` registry has `team` but no `work`.
 - **R28:** no `pendingSync` marker. Round 3's `firstFree` list and
   `PromoteFree` are gone: the first nine are computed from R-D's index.
 - **S1:** no record or key carries a mode.
+- **R39:** one monthly collection, `workMonthUsers/{YYYY-MM}-{uid}`. The
+  per-space month record R-E is gone: R-D `lastActiveMonth` already marks the
+  month's first action, and phase 2 counts active units in Paymentus
+  metering, not here.
 
 **No new root-level collections (R38).** Every proposed path starts at an
 existing root, `users/{uid}` or `spaces/{S}`, and sits under that document's
@@ -1235,14 +1241,16 @@ subcollections below are nested there.
 `rule:firestore-collection-naming`).** Extension sub-collections carry the
 extension prefix because a Firestore collection ID is global: indexes,
 exemptions, TTL policies and collection-group queries apply to every
-collection with that ID. A collection is named for its document IDs: `workUsers`
-and `workMonthUsers` hold user IDs, `workMonths` holds months, and
-`workBillableActions` holds action IDs. The `work` prefix stays because a
-collection ID is global in Firestore: collection-group queries (R-E, R-F),
+collection with that ID. A collection is named for its document IDs:
+`workUsers` holds user IDs, `workMonthUsers` holds month-and-user IDs
+(`{YYYY-MM}-{uid}`; the month is a fixed 7 characters, so the ID splits
+unambiguously), and `workBillableActions` holds action IDs. The `work` prefix
+stays because a collection ID is global in Firestore: collection-group
+queries (R-F),
 single-field exemptions (R-F, R-G) and TTL policies (R-G) apply to every
 collection with that ID. A plain `users` would put R-F's exemptions on the
 root `users` collection, and R-G's TTL on any other `actions`. R-W has none
-of these but is prefixed for consistency. Phase 1 records are R-C to R-G (plan
+of these but is prefixed for consistency. Phase 1 records are R-C, R-D, R-W, R-F and R-G (plan
 task 1); phase 2 fields are approved with plan task 16.
 
 | ID | Path | Fields (example) | Written by | Read by |
@@ -1251,8 +1259,7 @@ task 1); phase 2 fields are approved with plan task 16.
 | R-C | `users/{uid}/ext/work` | `{entitlementSpaceID:"p_ana", activeSpaceID:"s_backend", activeSpaceChangedMonth:"2026-12", soloSpaceIDs:["s_draft"], sync:{rev:7, at}, syncedRev:7}` | policy, gate (selection), entitlement-changed hook (`sync.rev`, the lapse reset), `WorkPlanSync` (`syncedRev`), settings, cutover | home page labels, policy, gate, `WorkPlanSync` |
 | R-D | `spaces/{S}/ext/work` | `{counts:{free:10, pro:3}, freeMembers:{u_ana:t1, u_ben:t2, …}, lastActiveMonth:"2026-12", deletedAt}` | policy (including at creation), gate, `WorkPlanSync`, cutover, `work` cleanup | gate, policy, `WorkSpaceCleanup` |
 | R-W | `spaces/{S}/ext/work/workUsers/{uid}` | `{joinedAt, counted:true, basis:"free"}`. One per work-space membership, propagated ones included. `basis` is meaningful only while `counted`. | policy, `WorkPlanSync`, gate (actor correction), cutover | gate, policy |
-| R-E | `spaces/{S}/ext/work/workMonths/{YYYY-MM}` | `{spaceID, rootSpaceID, month, firstActionAt, firstActionBy, firstKind}` | gate, once per space and month | reports |
-| R-F | `spaces/{S}/ext/work/workMonths/{YYYY-MM}/workMonthUsers/{uid}` | `{userID, month, actions:54, counts:{standup:19, retro:4, list:31, task:0}, firstAt, lastAt}` | gate (read, then set) | reports |
+| R-F | `spaces/{S}/ext/work/workMonthUsers/{YYYY-MM}-{uid}` (one collection, R39; the former R-E `workMonths/{YYYY-MM}` is gone) | `{userID, month, actions:54, counts:{standup:19, retro:4, list:31, task:0}, firstAt, lastAt}` | gate (read, then set) | reports |
 | R-G | `spaces/{S}/ext/work/workBillableActions/{actionID}`, where `actionID` = `sha256(actor\|operation\|mutationID)`, the action's identity | `{actorID, operation, kind, at, month, basis, payloadHash, result:{item:"i1"}, expireAt}`. `result` is at most 1 KiB. | gate, created once | gate (replay) |
 
 **Phase 2 fields** (REQ business-coverage):
@@ -1267,8 +1274,9 @@ task 1); phase 2 fields are approved with plan task 16.
 
 **Indexes and exemptions** (deployed by plan task 5):
 
-- **R-E:** collection-group on `workMonths.month`.
-- **R-F:** collection-group composite `(userID, month)` on `workMonthUsers`.
+- **R-F:** collection-group single-field on `workMonthUsers.month` (active
+  spaces in a month) and composite `(userID, month)` (one person across
+  spaces). Per-space month totals use the document ID range, with no index.
   `actions` stays indexed, for `sum()`.
 - **R-D:** collection-group single-field on `ext.deletedAt`, for tombstone
   recovery. It spans every extension document in the database.
@@ -1289,7 +1297,7 @@ apart from document writes.
 | Create a space | + parent, by core | R-D + the creator's R-W + R-C (`soloSpaceIDs`), with the space (**+3**) | 0 |
 | Refused grant | as above, up to the refusal | 0 | 0 |
 | Removal | **+3**: R-C, S's R-D, the leaver's R-W. **+2** on shared→solo (the remaining member's R-C and R-W). **+2 per space that becomes counted again** | **+3**: R-C, R-D, the R-W delete. **+2** on shared→solo. **+2 per space that becomes counted again** | 0 |
-| Billable action, Pro actor | **+6**: R-C, R-D, R-W, R-G, R-F, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **+2**: R-G and R-F. **+2** on the space's first action of the month (R-E, R-D). **+2** on an actor correction (R-W, R-D) | 0 |
+| Billable action, Pro actor | **+6**: R-C, R-D, R-W, R-G, R-F, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **+2**: R-G and R-F. **+1** on the space's first action of the month (R-D `lastActiveMonth`). **+2** on an actor correction (R-W, R-D) | 0 |
 | Billable action, Free actor | **+7**: as Pro, plus the user record; **+1 to 2** space records (status correction). **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or replayed | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
 | Pro fact (Paymentus) | Paymentus: E and its own; the hook: R-C (**+1**) | Paymentus: E; the hook: R-C (**+1**) | 1 `WorkPlanSync` |
@@ -1301,7 +1309,7 @@ apart from document writes.
 **Large cases:**
 
 - **A company retro with 300 Pro posters.** Each writes only their own R-F and
-  R-G. R-E is created once. R-D is read by everyone and written once.
+  R-G. R-D is read by everyone and written once, for the month's first action.
 - **Bulk SSO onboarding into one team.** Every grant writes that team's R-D,
   and Firestore sustains about 1 write per second per document. Measure before
   sharding (OQ-20).
@@ -1573,7 +1581,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** no dead end for a solo space
 **Given** Ana is the only member of the team Frontend, which has lists, standups and 600 R-G records
 **When** she deletes it; in a second run, the `WorkSpaceCleanup` task is dropped and an operator then runs the monthly report
-**Then** the delete commits with the listus, meetingus and `work` participants (2 `work` writes); in the first run the task deletes R-E, R-F, R-G and R-D; in the second, the report finds the tombstone, leaves Frontend out, re-enqueues cleanup, and all four record types are then gone
+**Then** the delete commits with the listus, meetingus and `work` participants (2 `work` writes); in the first run the task deletes R-F, R-G and R-D; in the second, the report finds the tombstone, leaves Frontend out, re-enqueues cleanup, and all four record types are then gone
 
 ### AC: upgrade-resumes-acceptance
 
@@ -1618,7 +1626,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** the audit commits with the action
 **Given** an allowed billable action
 **When** its transaction commits, or fails
-**Then** on commit, R-G, R-F and (if first) R-E all exist; on failure, none does
+**Then** on commit, R-G and R-F exist and (if first) R-D `lastActiveMonth` is set; on failure, none of these changed
 
 ### AC: lost-response-retry
 
@@ -1843,7 +1851,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** a reorder cannot bypass the gate
 **Given** Ana is Free with counted [Backend, Frontend] and active space Backend, so Frontend is paused for her; Frontend has a list of 3 items
 **When** she calls the real list-item reorder endpoint on that list
-**Then** it is refused with `pro_required`; the items keep their original order; and no R-G, R-F or R-E was written. The guard test that calls every classified billable route with a refusing gate passes only when every route writes zero documents
+**Then** it is refused with `pro_required`; the items keep their original order; and no R-G or R-F was written. The guard test that calls every classified billable route with a refusing gate passes only when every route writes zero documents
 
 ### AC: cutover-user-across-two-trees
 
@@ -1888,7 +1896,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** writes and grants after an archive
 **Given** Backend (3 list items) has just been archived; its member batches have not run; Ben (Pro) is a member; Erin has an open invitation
 **When** Ben calls the real list-item reorder endpoint, and Erin accepts her invitation
-**Then** both are refused with `space_archived`; the item order is unchanged; no R-G, R-F, R-E or R-W was written; and Erin's invitation stays open
+**Then** both are refused with `space_archived`; the item order is unchanged; no R-G, R-F or R-W was written; and Erin's invitation stays open
 
 ### AC: lazy-upgrade-promotes-next
 

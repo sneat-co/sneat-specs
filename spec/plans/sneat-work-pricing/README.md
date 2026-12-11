@@ -56,7 +56,7 @@ Task 15 owns this end-to-end test.
 
 1. **Founder approval of storage (task 1)** gates every phase 1 write path, in
    core, Paymentus and Sneat Work: core's space fields, the Paymentus
-   product record E, R-C to R-G (including the audit R-G), the indexes,
+   product record E, R-C, R-D, R-W, R-F and R-G (including the audit R-G), the indexes,
    exemptions and TTL, and the `work` extension. The founder reviews them in
    the plain-English storage review first (R30). The phase 2 fields (R-D
    `coverage` and `reported`, R-C `coveredSpaceIDs`) are approved with
@@ -99,7 +99,7 @@ Show the founder:
   counters, `briefRev` and fan-out progress, all on space records) and the
   core backfill;
 - the Paymentus product record E (paymentus `space-products`);
-- the feature's phase 1 records R-C to R-G, including the audit R-G, its
+- the feature's phase 1 records R-C, R-D, R-W, R-F and R-G, including the audit R-G, its
   24-month TTL and its stored `result`;
 - the indexes, single-field exemptions and collection-group names;
 - the `work` extension registration.
@@ -180,8 +180,7 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
   `plan.payerUserID` or a member of its entitlement space, with no rules
   `get`; no client writes to either.
 - **Indexes.** `parentSpaceID` and `ancestorSpaceIDs` on spaces; the
-  collection groups `workMonths` (`month`) and `workMonthUsers`
-  (`userID, month`); the collection-group single-field index on
+  collection group `workMonthUsers` (`month`, and `(userID, month)`); the collection-group single-field index on
   `ext.deletedAt`, for tombstone recovery.
 - **Exemptions.** R-F `counts.*`, `firstAt`, `lastAt`; R-D `freeMembers.*`;
   every R-G field but `expireAt`. The TTL on R-G `expireAt`.

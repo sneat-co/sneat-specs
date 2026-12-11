@@ -198,6 +198,9 @@ are marked, and a later ruling wins.
 38. On new collections: "We should not have new root level collections". Told
     that `workUsers` and the rest sit under `spaces/{S}/ext/work/` and why the
     prefix exists: "Keep work prefix".
+39. On the monthly records: "Do we really need both workMonths/{YYYY-MM} and
+    workMonths/{YYYY-MM}/workMonthUsers/{uid} or can simply have
+    workMonthUsers/{YYYY-MM}-{uid} ?"
 
 The fleet VAT principle is from the brief (§3), in the founder's words: "All
 advertised product prices are inclusive of applicable VAT, regardless of
