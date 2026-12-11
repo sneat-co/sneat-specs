@@ -71,8 +71,8 @@ its **observable good result**.
 #### Journey 1: Ana joins her first team
 
 1. "My manager invited me to Backend. I tapped Accept."
-   *Good result:* Ana is a direct member of Backend. She is automatically a
-   member of Engineering and Acme Ltd as well. No plan question appeared.
+   *Good result:* Ana is a member of Backend. Core makes her an ordinary
+   member of Engineering and Acme Ltd as well (R35). No plan question appeared.
 2. "I posted my standup update."
    *Good result:* saved and audited with basis `free`. Backend is her active
    space.
@@ -177,14 +177,14 @@ its **observable good result**.
 
 ### Terms
 
-- **Direct member.** A user whose ID is in the space's own `userIDs`.
-- **Inherited member.** A direct member of a descendant, in a tree with
-  `inheritUpward` (core `space-hierarchy-and-admission`). Derived, never
-  written into the ancestor.
+- **Member.** A user whose ID is in the space's `userIDs`. Membership,
+  including its upward propagation to ancestors, is core's (spaceus and
+  contactus, core REQ upward-membership, R35). Sneat Work never needs to know
+  whether a membership was propagated.
 - **Work space.** See REQ work-space.
-- **Solo space.** A work space whose only direct member is the user (R22).
-- **Candidate membership.** A direct work-space membership that is neither
-  solo nor archived.
+- **Solo space.** A work space whose only member is the user (R22).
+- **Candidate membership.** A work-space membership that is neither solo nor
+  archived.
 - **Lowest membership.** A candidate membership of a space that is not an
   ancestor of another of the user's candidate memberships (R27).
 - **Shadowed membership.** A candidate membership that is not lowest: an
@@ -194,6 +194,11 @@ its **observable good result**.
 - **Billable action.** See REQ billable-actions.
 - **Basis.** Why an allowed billable action was allowed: `free`, `pro` or
   `business`.
+- **First nine.** S's 9 counted Free members with the lowest
+  `(joinedAt, uid)`, computed on every read from R-D's index of S's counted
+  Free members (REQ free-member-cap). Never stored as a list.
+- **Plan record.** R-C, the document `users/{uid}/ext/work` (R31). Nothing
+  Sneat Work owns is a field of `users/{uid}`.
 - **Environment mode.** `live` in production, `test` in staging and the
   emulator. Each Firebase project has exactly one (REQ test-live-isolation).
 - **Month.** A calendar month in UTC, written `YYYY-MM`.
@@ -201,15 +206,14 @@ its **observable good result**.
 ### Decision table
 
 One table drives creation, admission, the billable gate, downgrade and the home
-page. It applies to a user on Free Pro users are never
-limited, and Business-covered spaces never count.
+page. It applies to a user on Free. Pro users are never limited, and
+Business-covered spaces never count.
 
 | The user's relation to work space S | Counts toward the 1 Free team? | Free billable work in S? | Home page shows |
 |---|---|---|---|
-| Lowest direct membership; S has another direct member | **yes** | yes, if S is the active space and the user is within S's first 9 Free members (R23) | "Your team" |
+| Lowest membership; S has another member | **yes** | yes, if S is the active space and the user is within S's first 9 Free members (R23) | "Your team" |
 | Solo space (R22) | no | only while the user has **no** counted membership, and only in one solo space (the active one) | "Setting up" |
-| Shadowed: direct member of an ancestor of another of their candidate memberships (R27) | no | no, as for inherited (R26) | as parent of their team |
-| Inherited member (R5, R26) | no | no: Pro or Business only | as parent of their team |
+| Shadowed: member of an ancestor of another of their candidate memberships, including every ancestor a team membership propagated to (R27, R35) | no | no: Pro or Business only (R26) | as parent of their team |
 | Covered by Business (phase 2, REQ business-coverage) | no | yes, basis `business`, no cap | "Covered by {company}" |
 | S archived | no | no writes at all | "Archived" |
 | Counted, but not the active space (after a downgrade, a restore, or a solo space getting members) | yes | no: **paused** until Pro, or until the user leaves their other teams | "Paused" |
@@ -244,39 +248,43 @@ added to an existing space except by the cutover (REQ cutover).
 
 #### REQ: counted-memberships
 
-A user's **counted memberships** are their lowest memberships
-(Terms). That excludes:
+A user's **counted memberships** are their **candidate** memberships (work
+spaces that are neither solo nor archived) with **no candidate membership
+below them** (R27: "One"; R35). That excludes:
 
 - solo spaces (R22: "Solo spaces don't count");
 - archived spaces;
-- shadowed memberships: a direct membership of an ancestor of another of their
-  candidate memberships (R27: "One").
+- shadowed memberships: every ancestor of another candidate. Because joining a
+  team makes the user a member of its ancestors (core REQ upward-membership),
+  a team member's department and company are always shadowed.
 
 Phase 2 also excludes Business-covered spaces (REQ business-coverage).
 
-A solo or archived descendant does not shadow its ancestor. An executive
-counted in Engineering who creates a solo sub-team keeps Engineering as their
-team, and Engineering is shadowed only once that sub-team has other members.
-This reading of R22 with R27 is PROPOSED (OQ-27).
+**Computed, not stored.** Propagation guarantees that every ancestor of a
+membership is also a membership, and each brief carries `parentSpaceID`,
+`modules` and `status` (R34). So the user's briefs form their tree, and the
+counted set is computed from the user record in memory: 1 read, which every
+grant, removal and Free billable action reads anyway. The one fact the user
+record cannot show is which spaces are **solo** (a brief has no member count),
+so the plan record keeps `soloSpaceIDs`.
 
-The user record stores both sets, `workPlan.countedSpaceIDs`
-and `shadowedSpaceIDs` (R-C). One recount rule maintains them, and every
-transition that changes a candidate membership applies it in its own
-transaction:
+**Checked cases:**
 
-- **S becomes a candidate.** This happens on a grant, a solo space getting
-  members, or a restore. If S is an ancestor of another candidate, S is
-  shadowed. Otherwise S is counted, and every counted ancestor of S becomes
-  shadowed: its R-W and R-D are updated, and it leaves `firstFree`.
-- **S stops being a candidate.** This happens on a removal, a space becoming
-  solo again, or an archive. S leaves both sets. Every shadowed ancestor A of S
-  that is left with no candidate descendant becomes counted again: its R-W and
-  R-D are updated, and the user may enter `firstFree`.
+- **Archived.** An archived space is not a candidate, so its parent can count
+  again. Brief `status` lags an archive or restore by the fan-out (core REQ
+  brief-status-sync), so admission and the gate check the space records of
+  the user's candidates and archived briefs by ID (REQ admission-policy, REQ
+  billable-gate).
+- **Solo.** A solo space is not a candidate and shadows nothing. An executive
+  counted in Engineering who creates a solo sub-team keeps Engineering
+  counted, until that sub-team gets another member (PROPOSED, OQ-27).
+- **Left a child, kept the parent.** Leaving Backend keeps Engineering and
+  Acme (core OQ-7). Engineering then has no candidate below it, so it becomes
+  the user's counted team. This is R27 as written: a member of Engineering
+  only counts Engineering.
 
-The user's briefs carry `ancestorSpaceIDs`, so the rule needs no query. It
-reads only the R-W and R-D of ancestors whose state changes. Admission
-therefore reads `users/{uid}` for the user's own state and never relies on
-brief `status` alone (REQ admission-policy).
+When a membership's counted state changes, its R-W and the space's R-D change
+in the same transaction (REQ free-member-cap).
 
 #### REQ: free-limit-at-admission
 
@@ -290,6 +298,11 @@ refused with `pro_required` (R1, R2, R21). The grants checked are:
 **Creating a space never adds a counted membership** (it is solo), so it is
 never refused on plan grounds (R22).
 
+`Admit` decides on the user's tree **after the grant and its propagation**:
+joining Backend also makes the user a member of Engineering and Acme, and only
+Backend can be counted. Each propagated grant (core grant path `propagate`)
+adds an ancestor of a candidate, so it is always allowed.
+
 These grants are always allowed:
 
 - joining a descendant of a counted team: the descendant replaces it (R27);
@@ -302,27 +315,22 @@ team", with the Pro sheet.
 
 #### REQ: setup-spaces
 
-When a second direct member joins a solo space S, S becomes a candidate for
-its existing member, the creator C (R22). In the joiner's grant transaction the
-policy:
+When a solo space S gets a second member, S becomes a candidate for its
+existing member C (R22). With propagation, this also happens to each solo
+ancestor of S that the joiner is propagated into. In the grant's transaction
+the policy:
 
 1. checks the **joiner** as usual (REQ free-limit-at-admission);
-2. applies the recount rule for C (REQ counted-memberships). S is counted for C
-   only if it is lowest. If C already has a counted descendant of S, S is
-   shadowed;
+2. removes S from C's `soloSpaceIDs` and recomputes C's counted set (REQ
+   counted-memberships);
 3. never refuses because of C. If C is Free and now has more than one counted
    membership, C's active space stays where it is, and S is paused for C;
-4. writes C's user record, C's R-W in S (whose `joinedAt` is the creation time),
-   S's R-D, and the R-W and R-D of any ancestor of S whose state changes for C.
-   It notifies C.
+4. writes C's plan record, C's R-W in S (whose `joinedAt` is the creation
+   time) and S's R-D, and the R-W and R-D of any space whose counted state
+   changes for C. It notifies C.
 
-The prepare phase reads all of these by ID. The space's `userIDs` names C.
-
-When members leave and S has only one direct member R again, S stops being a
-candidate for R. This is applied in the leaver's removal transaction, by the
-same rule, which may make one of R's shadowed ancestors counted again. The
-prepare phase reads R's user record and R-W in S, and the R-W and R-D of each
-ancestor of S that changes.
+When members leave and S has only one member R again, S is added to R's
+`soloSpaceIDs` in the leaver's removal transaction, by the same rule.
 
 #### REQ: active-space
 
@@ -331,8 +339,8 @@ billable work (R26: "Free = one active space"):
 
 - **Exactly 1 counted membership:** that space. Any transaction that leaves
   the counted set with exactly one space sets `activeSpaceID` to it, whether
-  the set grew from 0 or shrank from more. It writes the user record anyway,
-  so this costs no extra write.
+  the set grew from 0 or shrank from more. It writes the plan record anyway, so
+  this costs no extra write.
 - **0 counted memberships:** the first solo, non-archived space where they
   perform an allowed billable action.
 - **More than 1 counted membership:** `activeSpaceID` if it is among them.
@@ -343,18 +351,18 @@ billable work (R26: "Free = one active space"):
 there are none and it is a solo, non-archived space of the user. An invalid or
 empty value is treated as no selection.
 
-**The first selection is committed with the first successful action.** In the
-action's transaction, the gate (REQ billable-gate):
+**The first selection is committed with the first successful action.** With
+no valid selection, S is **eligible** when either:
 
-1. finds no valid selection;
-2. checks that S is eligible (counted, or solo when nothing is counted) and
-   that the actor is within S's first 9 Free members;
-3. allows the action;
-4. writes `activeSpaceID = S` on `users/{actor}` in the same transaction.
+- S is counted for the actor and the actor is in S's first nine; or
+- S is solo, the actor is its only direct member, and the actor has no counted
+  membership. A solo space has no Free-member index (nobody counts it), so no
+  rank check applies.
 
-A refused action writes no selection. Two concurrent first actions both read
-and write `users/{actor}`, so they serialize. The retried one sees the
-selection and is refused if its space differs.
+The gate allows the action and writes `activeSpaceID = S` to the actor's plan
+record in the same transaction. A refused action writes no selection. Two
+concurrent first actions both read and write the plan record, so they
+serialize; the second sees the selection and is refused if its space differs.
 
 **When a selection is cleared.** When Pro stops holding, the Facts hook sets
 `activeSpaceID`:
@@ -390,156 +398,80 @@ switch, because acceptance is not refused.
 
 Sneat Work registers the core admission policy and the core write gate for the
 `work` marker, wired by sneat-go. A host that serves Sneat Work without either
-fails at startup (core REQ policy-required-for-marked-spaces).
+fails at startup (core REQ policy-required-for-marked-spaces). Membership
+itself, including propagation, is core's (spaceus and contactus); the policy
+only decides and returns Work's own record updates.
 
-- **`Admit` (prepare phase, reads only).**
-  - **Refusals before any count.** It writes nothing and leaves the invitation
-    open when:
-    - the host is in maintenance (REQ cutover): `work_maintenance`;
-    - S is archived (`status` is not `active`): `space_archived`;
+- **`Admit`.** It reads by ID, before any write, and decides:
+  - **Refusals first.** It writes nothing and leaves the invitation open when:
+    - Work is in maintenance (REQ cutover): `work_maintenance`;
+    - S is archived: `space_archived`;
     - S is an existing marked space with no R-D: `work_state_missing`.
-  - **Creation** (grant path `create`). S is brand new. `Admit` prepares S's
-    R-D and the creator's R-W in memory, and they commit with the space, so no
-    marked space ever exists without them.
-  - **Reads**, by ID:
-    - `users/{uid}`, the space, S's R-D, and the user's R-W in S;
-    - for a solo S, the creator's user record and R-W in S (REQ setup-spaces);
-    - the R-D and the user's R-W of every counted ancestor of S that the grant
-      would shadow (REQ counted-memberships);
-    - **for a Free user**, the space records of every counted and shadowed
-      membership, and of every direct work-space brief marked `archived`.
-      Typically 1 to 2 reads.
-  - **Unfinished status transitions** (core REQ status-hook). When a space
-    record's `status` differs from the user's brief, `Admit` applies that
-    transition to the user **in memory**: a restored space re-enters their
-    sets, and an archived one leaves them, with any ancestor these changes
-    promote or shadow. It decides the grant on the corrected view.
-    - **Refused:** nothing is written. The transition's own batch persists the
-      correction later.
-    - **Allowed:** the grant also persists the correction. For that it reads,
-      in the prepare phase, the R-D and the user's R-W of each converged space
-      and changed ancestor. `ApplyGrant` writes them and the brief's `status`.
-  - **Updates returned** (REQ free-limit-at-admission decides):
-    - the user's `countedSpaceIDs` and `shadowedSpaceIDs`;
-    - `activeSpaceID` (REQ active-space);
-    - the R-W document: `joinedAt` = now, `counted`, and `basis` from the
-      current plan;
-    - R-D's counts, `firstFree` and `rev` (REQ free-member-cap);
-    - the ancestors the grant shadows, and the setup transition.
-- **`Removed`.** It reads by ID, before any write:
-  - S's R-D and the leaver's R-W;
-  - on a shared→solo transition, the remaining member's user record and R-W;
-  - the R-D and R-W of every shadowed ancestor that becomes counted again
-    (REQ counted-memberships).
-
-  It decreases S's counts by the **recorded** basis, never the current plan.
-  The removal and its counter update therefore agree even while a plan change
-  is still fanning out.
-
-  **On space deletion**, `Removed` updates only the user's sets and the
-  ancestors that become counted again. The `work` cleanup participant owns
-  deleting S's R-W and tombstoning S's R-D (REQ archive-and-restore), so no
-  document is targeted twice.
-- **`StatusChanged(member)`** (core REQ status-hook, one member at a time, in
-  bounded batches).
-  - Archive: S leaves the member's sets, and shadowed ancestors may become
-    counted again.
-  - Restore: S re-enters if it is a candidate for them, with its basis
-    re-derived. A Free member with more than one counted membership has S
-    paused (REQ active-space).
-
-  A member whose R-W and user record already match the space's status is
-  skipped. It never refuses.
-
-During maintenance, core refuses grants, removals and status transitions in
-marked spaces, so the cutover's global pass recomputes from still source
-records (REQ cutover).
-
-Inherited members are never written to R-W or R-D. Under R26 they cannot do
-Free billable work in an ancestor, so no count of theirs is needed there.
+  - **Creation** (grant path `create`). S is new. `Admit` prepares S's R-D and
+    the creator's R-W, and they commit with the space.
+  - **Reads:** the user record (read by core already) and the user's plan
+    record (R-C); the entitlement E, by `entitlementSpaceID`; S's record (read
+    by core, with its `ancestorSpaceIDs`), S's R-D and the user's R-W in S;
+    the R-D and R-W of every space whose counted state changes, and the
+    creator's on a setup transition. **For a Free user**, also the space
+    records of their candidate memberships and archived briefs, to correct for
+    an unfinished archive or restore (typically 1 to 2 reads).
+  - **Unfinished status transitions.** Where a space record's `status` differs
+    from the user's brief, `Admit` decides on the corrected view, in memory.
+    A refusal writes nothing; the fan-out persists the correction. An allowed
+    grant persists it with the grant.
+  - **Writes on allow:** the plan record (`activeSpaceID`, `soloSpaceIDs`),
+    the R-W (`joinedAt` = now, `counted`, `basis` from E), and S's R-D (counts
+    and the Free-member index); plus the R-W and R-D of each space whose
+    counted state changed.
+- **`Removed`.** It reads by ID, before any write: S's R-D and the leaver's R-W
+  and plan record; on shared→solo, the remaining member's plan record and R-W;
+  the R-D and R-W of every space that becomes counted again. It decreases S's
+  counts by the leaver's **recorded** basis. On space deletion, the `work`
+  cleanup participant deletes S's R-W and tombstones S's R-D (REQ
+  archive-and-restore).
+- **`StatusChanged(member)`**, in core's fan-out (core REQ status-hook).
+  Archive: S stops being a candidate, and its parent may count again. Restore:
+  S is a candidate again, with its basis re-derived; a Free member with more
+  than one counted membership has S paused (REQ active-space). A member already
+  matching is skipped. It never refuses.
 
 #### REQ: concurrency-and-convergence
 
-- **Grants and removals for one user** read and write `users/{uid}` in their
-  transactions, so they serialize. Two concurrent acceptances by one Free user
-  cannot both succeed.
-- **The basis rule.** `R-W.basis` is meaningful only while the membership is
-  counted.
-  - When a membership stops counting, R-D's counts are decreased by its
-    **recorded** basis, and `pendingSync.{uid}` is removed from that R-D in
-    the same write. The transitions that do this are removal, archive,
-    shadowing, setup (shared→solo) and space deletion. Each writes that R-D
-    already. A marker therefore exists only on a space the sync will visit.
-  - When a membership starts counting (a grant, solo→shared, shadowed→counted,
-    a restore), its basis is **re-derived** from the user's current plan
-    (`pro != null`), never taken from the stale R-W.
-- **A plan change** is written by the Facts hook, in G7's transaction:
-  - R-A;
-  - R-C: `pro`, and `sync {rev: rev+1, afterSpaceID: "", at: now}`;
-  - a **pending marker** `pendingSync.{uid} = {rev, at}` on the R-D of
-    **every** counted space of the user. These are field updates and need no
-    reads.
+**Invariants.** The exact protocols (batching, cursors, retry and no-op guards,
+read-before-write order) are implementation, specified and tested in the plan
+(tasks 2, 6 and 9). The spec fixes only these:
 
-  The count is bounded by the user-record ceiling (core REQ user-record-size):
-  at most about 1,500 direct spaces. That is at most about 1,500 small updates
-  in the transaction, well under Firestore's 10 MiB request limit, and
-  Firestore has no per-transaction document cap. Typically it is 1 to 3. Every
-  counted space is therefore marked in the commit that changes the plan, and
-  the deadline holds from that commit on.
-- **`WorkPlanSync`** walks the user's counted spaces in sorted `spaceID` order,
-  using a keyset cursor (`sync.afterSpaceID`), at most 200 spaces per
-  transaction. Each batch:
-  1. re-reads the user, and compares `sync.rev` with the task's:
-     - **lower:** the Facts commit is not yet visible. The task retries, and
-       exits only once it is older than 5 minutes (beyond the 270-second
-       transaction limit). It never exits as done before then;
-     - **higher:** a newer plan owns the sync, and the task stops;
-  2. if `sync.afterSpaceID` is behind the task's cursor, the previous batch is
-     not yet visible. It retries the same way;
-  3. reads the next spaces' R-W and R-D, and corrects those whose basis differs
-     from the current plan;
-  4. removes `pendingSync.{uid}` (at or below this `rev`) from each R-D it
-     touches;
-  5. advances `sync.afterSpaceID`. Only when no counted space remains does it
-     set `syncedRev = rev`;
-  6. before its commit, enqueues the next batch's unnamed task, carrying the
-     revision and the cursor.
-
-  A concurrent change to the counted set cannot shift the walk, because the
-  cursor is a key, not an offset. A space that starts counting mid-walk gets
-  its basis from the basis rule.
-- **Lazy convergence at the actor.** The billable gate converges the actor's
-  own R-W and R-D in memory before deciding (REQ billable-gate, step 6), and
-  persists that on allow. A user's own action is always decided on their
-  current plan.
-- **The freshness signal and the 15-minute maximum.**
-  - **On the user:** `syncedRev < sync.rev`, with `sync.at`.
-  - **On a space:** R-D `pendingSync` entries, with their `at`.
-  - **Fail open within 15 minutes.** The cap is decided on R-D as it stands,
-    after converging the actor.
-  - **Fail closed past 15 minutes.** Let p be the number of other users'
-    `pendingSync` entries older than 15 minutes. A Free actor whose rank in
-    `firstFree` by `(joinedAt, uid)` is above `9 − p` is refused with
-    `work_sync_pending` (REQ billable-gate, step 11). Only the members whose
-    place could change are refused; earlier members keep posting.
-  - **Self-healing.** The gate, or a grant, that sees either marker older than
-    10 minutes enqueues an unnamed `WorkPlanSync` for that user. A lost task
-    is replaced this way.
-  - **Operations.** The `work-plan-sync` queue retries with backoff capped at
-    60 seconds and no attempt limit. An alert on the oldest task's age above
-    10 minutes pages the operator.
-
-  Free posts carry no money in phase 1. Posts committed within the window stay
-  as content, and their R-G records name the actor and basis `free`.
-
-**Every Sneat Work task** (`WorkPlanSync`, `PromoteFree`, `WorkSpaceCleanup`)
-follows the same pattern:
-
-- it is unnamed and idempotent;
-- it is enqueued before the commit that it follows;
-- it acts only on a durable marker in committed state. It retries while that
-  commit is not yet visible, and exits only once it is older than 5 minutes;
-- a lost task is replaced by a reader that sees the marker.
+- **One user's grants and removals serialize.** Each reads and writes the
+  user's plan record, so two concurrent acceptances by one Free user cannot
+  both succeed.
+- **The basis rule.** `R-W.basis` means something only while the membership
+  is counted. A membership that stops counting decreases R-D by its
+  **recorded** basis. A membership that starts counting (grant, solo→shared,
+  shadowed→counted, restore) takes its basis from the user's **current** plan.
+- **A plan change converges every counted space.** Paymentus changes E and,
+  in the same transaction, calls Sneat Work's entitlement-changed hook, which
+  raises R-C `sync.rev` (REQ pro-entitlement). `WorkPlanSync`
+  then brings each of the user's counted spaces to the current plan in
+  bounded batches. It is idempotent, safe under duplicate, late and
+  out-of-order tasks, and converges to the latest plan. `syncedRev` equals
+  `sync.rev` only once every counted space has been converged for that plan.
+- **The actor is always decided on their current plan.** The gate corrects
+  the actor's own R-W and R-D in memory before deciding (REQ billable-gate),
+  and persists that correction on allow.
+- **Catch-up is best effort, and the cap may lag (R28: "Allow brief
+  catch-up").** Other members' plan changes reach S when the sync does,
+  normally within seconds, and the target is 15 minutes. Until then the cap
+  in S is decided on S's R-D as stored. After a Pro lapse, the 10th Free
+  member may keep posting during catch-up. Nothing blocks on proving the
+  counts fresh. This is product policy: Free posts carry no money in phase 1.
+- **Self-healing.** A grant or billable action by a user whose `syncedRev` is
+  below `sync.rev` for more than 10 minutes enqueues a replacement sync. The
+  queue retries with no attempt limit, and an alert pages the operator when
+  its oldest task is older than 10 minutes.
+- **Every Sneat Work task** is unnamed, idempotent, enqueued before the commit
+  it follows, and acts only on committed state: it waits while that commit is
+  not yet visible, and does nothing once a newer state has superseded it.
 
 ### Pro
 
@@ -552,75 +484,86 @@ Personal Pro is a Paymentus G7 `stripesubs` subscription:
   entitlement space are the user's Personal Space (the DataTug Pro precedent).
   A user without one gets it before checkout (OQ-6).
 - **Coverage.** Pro allows any number of counted memberships, and billable work
-  in every space the user is a direct or inherited member of (R24). It never
+  in every space the user is a member of, including every ancestor (R24). It never
   belongs to an organisation.
 
-Pro **holds** when the user's **current subscription** has status `active` or
-`past_due`:
+**The entitlement is Paymentus data, not Work data** (R32). Paymentus keeps one
+generic entitlement record per entitlement space and product, written only
+from G7 facts (paymentus feature `subscription-entitlements`, plan task 21):
+`spaces/{personalSpaceID}/ext/paymentus/entitlements/{product}`, called **E**
+here. Sneat Work reads E by ID and never writes it. E carries the plan
+(`status`, `until`, `period`, `cancelAtPeriodEnd`, `paymentAction`), the
+subscription generation, the checkout in progress, and the buyer's `userID`.
 
-- **The current subscription** is R-A `subscriptionId`. A fact about another
-  subscription replaces it only if it is of a **later generation**, as
-  Paymentus delivers it (plan task 21), **and** either it holds or the current
-  one no longer holds.
+Pro **holds** when E's `holds` is true: its current subscription is `active`
+or `past_due`. Paymentus decides which subscription is current (by
+generation), applies reversal outcomes, and never lets a non-holding
+subscription replace a holding one. `incomplete`, `unpaid`, `canceled` and
+`ended` do not hold. Server decisions test `holds`, never `until > now`, so
+renewal webhook lag never removes Pro. A client never sees `holds` before Pro
+holds, including during a 3DS `incomplete` first payment.
 
-  A non-holding subscription (`incomplete`, `incomplete_expired`, `canceled`)
-  never replaces a holding one. An abandoned 3DS checkout therefore cannot
-  revoke paid Pro.
-- **Cancel at period end.** The subscription stays `active` until Stripe ends
-  it.
-- **`past_due`** lasts only through the retry window.
+**Checkout** is Paymentus's generic start (`subscription-entitlements`): one
+checkout at a time per person and product, reusing an open card page,
+**Complete payment** through G7's `HostedInvoiceURL` for an `incomplete` first
+invoice, and `already_holds` for a buyer who holds, which Sneat Work turns into
+the period-change offer (REQ lifecycle-period-change). E's `checkout` field
+(`action_required` or `payment_failed`) reaches the client while the first
+payment is unfinished, so it never depends on `holds`.
 
-**One subscription per person.** The Pro start endpoint runs a transaction on
-R-A:
+**Work's projection.** Paymentus calls Sneat Work's entitlement-changed hook,
+in the transaction that writes E. The hook raises the plan record's
+`sync.rev`, resets `activeSpaceID` on a lapse (REQ active-space), and enqueues
+`WorkPlanSync` (REQ concurrency-and-convergence). Each user's plan record keeps
+`entitlementSpaceID`, the Personal Space where E lives, so the gate addresses E
+without reading the user record.
 
-- If R-A holds, it refuses with `already_pro` and offers the period change
-  (REQ lifecycle-period-change).
-- If R-A records a pending start (`pendingStartRef`, under 24 hours old), it
-  returns that start's checkout, with the period chosen first. A request for
-  the other period gets the same checkout, and the sheet says the period can
-  be switched once it completes (REQ lifecycle-period-change). G7 deduplicates
-  per ref, so two tabs make one subscription.
-- Otherwise it records a new `pendingStartRef` and starts.
-
-The G7 `Ready` hook refuses a start whose ref is no longer R-A's pending one.
-Paymentus also refuses a second billable subscription for the same person and
-product (plan task 21).
-
-Neither needs a clock. `incomplete`, `unpaid`, `canceled` and `ended` do not
-hold. A reversal reaches Sneat Work only as an outcome that Paymentus has
-already decided (REQ lifecycle-refunds-disputes).
-
-The Facts hook writes `workPlan.pro` as an object **only while Pro
-holds**, and `null` otherwise, including during a 3DS `incomplete` first
-payment. Server decisions test `pro != null`, never `until > now`, so renewal
-webhook lag never removes Pro. A client never sees a non-null `pro` before Pro
-holds.
+**LIVE checkout opens only after the cutover.** In production, Sneat Work's Pro
+start is switched off by configuration until the cutover's verification passes
+(REQ cutover). Staging and the emulator are unaffected.
 
 #### REQ: test-live-isolation
 
-TEST and LIVE are **physically separate**:
+**Work records are modeless.** Stripe TEST is used only in non-production
+Firebase projects (staging and the emulator). Production sells LIVE only. Each
+environment's Work records (R-C to R-G) and its Paymentus entitlement records
+therefore exist once, with no mode
+dimension.
 
-- Stripe TEST runs only in non-production Firebase projects (staging and the
-  emulator).
-- Production runs LIVE only.
+**But the production Paymentus host sees TEST traffic** (verified 2026-12-11):
 
-Each environment has exactly one mode, fixed by its configuration. Work
-records therefore carry **no mode dimension**: R-A, R-C, R-D, R-W, R-E, R-F and
-R-G each exist once, in the one database of their environment. A TEST action or
-fact can never touch a LIVE membership, projection, count, month record or
-audit key, because they are in different projects.
+- The production host (`sneat-app`, project `sneat-eur3-1`) is deployed with
+  both `STRIPE_SECRET_KEY_TEST` and `STRIPE_SECRET_KEY_LIVE`, and both webhook
+  secrets (sneat-go `.github/workflows/deploy-cloudrun.yml:671-672`).
+- It mounts `POST /v0/paymentus/webhook/stripe/test` beside `/live` (sneat-go
+  `pkg/modules/checkout/module.go:118-119`).
+- G7 takes the mode per call (`Start.Live`, event `Live`) and asks the
+  product's `Config.Stripe(live)` for a client (paymentus
+  `stripesubs/stripesubs.go:354-360`). DataTug's `Stripe(live)` returns either
+  client (sneat-go `checkout/runtime.go:474-485`), and DataTug keys its record
+  by mode (`proSubscription/{live|test}`, datatug
+  `models4datatug/pro_subscription.go:22-26`).
+- The dispatcher records events of another deployment's `scope=` as
+  "ignored" (paymentus `stripeevents/stripeevents.go:13-14`). G7 rejects a
+  subscription whose `product`, `scope` or mode does not match the event
+  (`stripesubs/facts.go:108`).
 
-**Startup check.** A host serving Sneat Work reads its mode from configuration
-and refuses to start when:
+**So Sneat Work guards its G7 boundary:**
 
-- the mode does not match its Firebase project (the production project only
-  with `live`; every other project only with `test`);
-- or its Stripe keys are of the other mode.
+- **One mode per host.** The host's Work mode is configuration: `live` only in
+  the production project, `test` everywhere else. A host whose mode does not
+  match its project, or which has no Stripe key of its Work mode (`sk_live_`
+  for `live`, `sk_test_` for `test`), refuses to start.
+- **One client.** Sneat Work's G7 `Config.Stripe(live)` returns a client only
+  when `live` equals the host's Work mode, and nil otherwise, so G7 fails any
+  other-mode call with `ErrNoStripe`.
+- **Hooks drop the other mode.** The `Ready`, `Terms`, `Refused` and `Facts`
+  hooks refuse any start or fact whose `Live` differs from the host's Work
+  mode, writing nothing.
+- **Own scope.** Sneat Work's G7 `Config.Scope` differs per project, so a TEST
+  subscription created by staging is ignored by production's dispatcher.
 
-Paymentus is shared infrastructure and keeps its own per-call mode (G7 `Live`).
-Only the Work projections drop it.
-
-Organisation-sponsored Pro (brief §1) is out of scope for both phases (OQ-14).
+Other products on the same host keep their own per-mode handling.
 
 ### Billable actions and the gate
 
@@ -699,61 +642,69 @@ So a new endpoint cannot bypass the cap or the audit.
 #### REQ: billable-gate
 
 Every billable action in a work space passes the gate, inside the write's own
-transaction, server-side, with no client value deciding the outcome.
+transaction, server-side, with no client value deciding the outcome. All its
+reads happen in `PrepareWrite`, before any write.
 
-**Reads first** (`PrepareWrite`). One `GetMulti`, before any write:
+**Reads.** The runner has already read the space, including its `status` and
+`ancestorSpaceIDs`. Then two `GetMulti` calls, both before any write:
 
-- `users/{actor}`;
-- R-D of S;
-- R-W of S for the actor;
-- R-G for the mutation;
-- R-F for the actor and month.
+1. 5 documents: the actor's plan record (R-C), S's R-D, the actor's R-W in S,
+   R-G for the mutation, and R-F for the actor and month;
+2. the entitlement E (at R-C's `entitlementSpaceID`). **A Free actor** adds
+   the user record (briefs, for the counted set) and the space records of
+   their candidate memberships other than S and of their archived briefs
+   (typically 1 to 2 documents).
 
-The runner has already read the space, including its `status`.
+A Pro actor's action reads 6 documents beyond the space; a Free actor's,
+typically 8 to 9.
 
 **Then, in order:**
 
 1. **Not a work space:** no gate, no audit.
 2. **Maintenance** (REQ cutover): refused with `work_maintenance`.
-3. **Archived.** The space record's `status` is not `active`: refused with
-   `space_archived`. This is the authoritative record, so it holds even while
-   the archive's member batches are still running.
-4. **R-D missing** (never expected after the cutover): refused with
-   `work_state_missing`, and logged.
-5. **Replay.** R-G exists with the same payload hash: return its stored
-   `result`, without running the worker and with no write. It exists with a
-   different hash: 409 `mutation_id_conflict`.
-6. **The actor's own convergence, in memory.** If the actor's R-W in S is
-   counted and its `basis` differs from their current plan (`pro != null`),
-   the gate computes the corrected R-W and R-D (`counts`, `firstFree`, `rev`)
-   in memory. Every later step uses the corrected view.
-7. **Pro holds** for the actor (`workPlan.pro != null`): allow, basis `pro`.
-8. **Free actor: resolve the active space** (REQ active-space). If there is no
-   valid selection and S is eligible, S is selected for this action.
-9. **Free actor, and S is not their active space** (an ancestor, a paused team,
-   or a solo space while they have a counted team): refuse `pro_required`. The
-   offer is Pro, plus Business ("coming soon" in phase 1) when S is a company
-   or an ancestor.
-10. **Free actor beyond S's first 9 Free members**, on the corrected view (REQ
-    free-member-cap): refuse `free_member_cap`.
-11. **Free actor whose place depends on a stale sync** (REQ
-    concurrency-and-convergence): refuse `work_sync_pending`.
-12. **Otherwise:** allow, basis `free`.
+3. **Archived.** S's `status` is not `active`: refused with `space_archived`.
+   The space record is authoritative, so this holds while the archive's member
+   batches are still running.
+4. **R-D missing:** refused with `work_state_missing`, and logged.
+5. **Replay.** R-G exists with the same payload hash: its stored `result` is
+   returned, without running the worker and with no write. A different hash:
+   `mutation_id_conflict`.
+6. **The actor's own view, corrected in memory:**
+   - **Plan.** If the actor's R-W in S is counted and its `basis` differs from
+     their current plan (E `holds`), the corrected R-W and R-D are computed.
+   - **Status (Free actor).** Where a space record's `status` differs from
+     the actor's brief, the unfinished archive or restore is applied to the
+     actor's sets (REQ counted-memberships): a restored child shadows its
+     parent again, an archived one releases it.
+
+   Every later step uses the corrected view.
+7. **Pro holds** for the actor (E `holds`): allow, basis `pro`.
+8. **Free actor: resolve the active space** (REQ active-space). With no valid
+   selection and S eligible, S is selected for this action.
+9. **Free actor, and S is not their active space** (an ancestor, a shadowed
+   or paused team, or a solo space while they have a counted team): refused
+   with `pro_required`. The offer is Pro, plus Business ("coming soon" in
+   phase 1) when S is a company or an ancestor.
+10. **Free actor outside S's first nine** (REQ free-member-cap): refused with
+    `free_member_cap`.
+11. **Otherwise:** allow, basis `free`.
+
+**Errors are typed and carry their HTTP status** through core's port (core REQ
+write-gate-port): missing mutation ID 400; `mutation_id_conflict` 409;
+`pro_required`, `free_member_cap`, `space_archived` and
+`operation_unclassified` 403; `work_maintenance`, `work_state_missing` and
+`write_gate_unavailable` 503.
 
 **On allow** (`ApplyWrite`, after the worker), in the same transaction, the
-gate writes:
-
-- the audit and counters (REQ billable-action-audit);
-- the selection from step 8;
-- the convergence from step 6. If that convergence removed the actor from
-  `firstFree` (they went Pro) while a promotion is due, it also enqueues an
-  unnamed `PromoteFree`.
+gate writes the audit and counters (REQ billable-action-audit), the selection
+from step 8, and the plan correction from step 6. The status correction is not
+persisted by the gate; the transition's own batch does that.
 
 A refusal writes nothing. Phase 2 inserts a billing-scope step and a coverage
 step (REQ business-coverage).
 
-The gate's home is the Sneat Work backend (OQ-9). It is offered as a port, and
-sneat-go only wires it.
+The gate lives in the Sneat Work backend, `sneat-work/backend` (R29: "sneat-work/backend"),
+and is offered as a port that sneat-go only wires.
 
 #### REQ: free-member-cap
 
@@ -762,65 +713,47 @@ In a work space, a Free member's billable actions are refused once **more than
 (R7, R8, R18, R23: "Only the newest").
 
 - **Who is counted.** Users for whom S is a counted membership, active or
-  paused (PROPOSED, OQ-25). Inherited members are never counted, because they
-  cannot do Free billable work in S (R26). Pro members are not counted.
-- **Join order.** The tuple `(joinedAt, uid)`, compared the same way
-  everywhere: inline insertion and eviction, `PromoteFree`, and the gate.
-  `joinedAt` is the time the user's direct membership of S was granted (R-W);
-  for a solo space's creator, it is the creation time. Equal times break by
-  `uid`.
+  paused (PROPOSED, OQ-25). Shadowed members (every member of an
+  ancestor through propagation) are never counted (R26, R27). Pro members are
+  not counted.
+- **Join order.** The tuple `(joinedAt, uid)`, everywhere. `joinedAt` is the
+  time the user's direct membership of S was granted (R-W); for a solo space's
+  creator, it is the creation time. Equal times break by `uid`.
 - **Pro actors** are never refused. The cap blocks only the Free members beyond
   the first 9, whoever triggers the activity.
 - **Phase 2:** covered spaces have no cap (REQ business-coverage).
-- **First 9.** R-D keeps `firstFree`, at most 9 `{uid: joinedAt}`
-  entries, maintained in the same transactions as the counts:
-  - **A counted Free member is added** (grant, setup transition, Pro lapse,
-    restore), raising `counts.free`:
-    - If `firstFree` is full (9 entries), they enter only if their
-      `(joinedAt, uid)` is lower than its last entry's, which is then
-      evicted.
-    - If it is not full and no promotion is pending (`counts.free` was equal
-      to its size), they enter.
-    - If a promotion is pending, they do not enter. `PromoteFree` places them
-      by join order, so a new member never takes a place that an earlier member
-      is waiting for.
-  - **A member of `firstFree` leaves, goes Pro or stops counting:** they are
-    removed in that transaction, which leaves a durable marker: `firstFree`
-    has fewer than 9 entries while `counts.free` is above its size.
-- **`PromoteFree`.** Every transaction that changes any member's `counted` or
-  `basis` in S raises R-D `rev` (it already writes R-D). A transaction
-  that removes a `firstFree` member enqueues, before its commit, an unnamed
-  `PromoteFree` task carrying the `rev` it writes. If the task finds R-D's
-  `rev` below that, it waits as `WorkPlanSync` does (at most 5 minutes). It
-  then:
-  1. reads R-D's `rev`, outside any transaction;
-  2. queries R-W for counted Free members ordered by `(joinedAt, uid)`,
-     limit 9. The document ID is the `uid`, so ties on `joinedAt` break by ID,
-     deterministically;
-  3. in a transaction, re-reads R-D. If `rev` changed, it discards the
-     selection and starts again from step 1. Otherwise it re-reads the
-     selected R-W documents by ID and rewrites `firstFree`.
-
-  No membership change can slip in between the query and the rewrite, because
-  any such change raises `rev`. A gate refusal with `free_member_cap` that sees
-  the marker enqueues an unnamed `PromoteFree`, so a lost task is replaced.
-  Until it runs, the next member in join order is refused. This errs toward
-  refusing.
+- **The first nine are recomputed, never maintained.** R-D holds S's
+  **Free-member index**, `freeMembers` (`{uid: joinedAt}`), one entry per
+  counted Free member: exactly the R-W documents with `counted` and basis
+  `free`. Every transaction that changes a member's `counted` or `basis` in S
+  already writes that R-W and R-D, and sets or deletes the member's index
+  entry in the same write. The first nine are computed from the index in
+  memory, by `(joinedAt, uid)`, whenever they are needed.
+  - There is no stored first-nine list, no promotion task and no
+    insertion rule: when a member leaves or goes Pro, the next member in
+    order is in the first nine at once.
+  - The index is idempotent: re-applying a change sets the same entry.
+  - **Scale.** An entry is about 40 bytes, so R-D stays under 100 KB up to
+    about 2,000 Free members in one space; it is read whole by the gate.
+    Spaces this large are a phase 2 concern (OQ-20, OQ-22).
+  - A periodic check is not needed: an operator command compares the index
+    with an R-W query for any space on demand.
 - **Warning, not block.** A grant that makes a space's count of Free members
   exceed 9 succeeds. The inviter and the new member are told that the new
   member's billable work needs Pro.
 
 #### REQ: ancestor-posting
 
-An inherited member, or a direct member of an ancestor (R27), may do
-member-level billable work in an ancestor only with Pro, or in phase 2 when the
-ancestor is covered by Business (R24 as narrowed by R26: "Free = one active
-space"). The
-action makes the ancestor an active space this month. A Free actor's attempt is
-refused with `pro_required`, with the Pro and Business offer.
+A member of an ancestor for whom it is shadowed (every team member, through
+propagation, R35) may do member-level billable work there only with Pro, or in
+phase 2 when the ancestor is covered by Business (R24 as narrowed by R26:
+"Free = one active space"). The action makes the ancestor an active space this
+month. A Free actor's attempt is refused with `pro_required`, with the Pro and
+Business offer. Pricing is enforced only by the Work gate; core's `member`
+role allows the write.
 
-Admin actions in an ancestor need direct membership with the role (core REQ
-inherited-rights-allowlist).
+Admin actions in an ancestor need a manager role (core REQ
+inherited-rights-allowlist), which propagation never gives.
 
 ### Refusal and upgrade
 
@@ -843,9 +776,8 @@ standup draft, with its mutation ID. It then:
 1. shows the sheet: monthly, yearly, the annual saving, "Not now", and for
    acceptances "switch";
 2. sends the user through the G7 card page, which returns to the same screen;
-3. when `workPlan.pro` becomes non-null on the user record's live
-   listener,
-   resubmits the operation once, with the same mutation ID.
+3. when E `holds` on its live listener, resubmits the operation once, with
+   the same mutation ID.
 
 A failed, abandoned or 3DS-declined checkout leaves the invitation open and the
 draft intact.
@@ -922,8 +854,7 @@ descendant from the purchase time until the subscription ends.
 - **Mirrors.** A `CoverageSync` task writes coverage into each covered space's
   R-D. It lists descendants by an `ancestorSpaceIDs array-contains` query
   outside any transaction, and updates each space in its own transaction.
-  Members' `countedSpaceIDs` and `coveredSpaceIDs` are recomputed by
-  `WorkPlanSync`.
+  Members' `coveredSpaceIDs` are recomputed by `WorkPlanSync`.
 - **Money.** Prepaid capacity, metering, overage, invoices and VAT numbers
   belong only to Paymentus (`metered-billing`, `buyer-business-billing`). R-H
   holds only the entitlement fields that `CoverageSync` mirrors. A
@@ -935,15 +866,15 @@ descendant from the purchase time until the subscription ends.
 none of them is built before task 16.
 
 - **REQ counted-memberships.** Covered spaces leave the counted set and enter
-  `workPlan.coveredSpaceIDs` (R-C).
+  `coveredSpaceIDs` (R-C).
 - **REQ billable-gate.**
   - After the replay step, a billing-scope step: if R-D shows coverage, the
     action is reported (REQ business-usage-report), whatever the
     actor's plan.
   - After the Pro step, a coverage step: allow, basis `business`, no cap.
 - **REQ free-member-cap.** Covered spaces have no cap.
-- **REQ home-page-one-read.** "Covered by {company}" from `coveredSpaceIDs`,
-  still one read.
+- **REQ home-page-one-read.** "Covered by {company}" from R-C
+  `coveredSpaceIDs`, within the plan labels' 2 reads.
 
 **Business-only stored fields** (approved with task 16, not task 1):
 
@@ -1035,13 +966,14 @@ exists, the "Keep Pro" button is not shown.
 
 #### REQ: lifecycle-failed-payment
 
-- **First payment** declined or needing 3DS: the subscription is `incomplete`,
-  and there is no Pro. The card page handles 3DS, and the refused operation
-  stays kept.
+- **First payment** declined or needing 3DS: the subscription is
+  `incomplete`, and there is no Pro. G7 saves the card on a setup page and
+  charges off-session, so 3DS happens on Stripe's hosted invoice page: R-C
+  `checkout` shows `action_required`, and **Complete payment** opens it (REQ
+  pro-entitlement). The refused operation stays kept.
 - **Renewal fails:** `past_due`. Pro holds through the merchant's Stripe retry
-  window (paymentus `stripe-settings` §2). The home summary carries
-  `paymentAction` (`update_card` or `pay_invoice` with the invoice ID), for
-  the banner.
+  window (paymentus `stripe-settings` §2). R-C `pro.paymentAction`
+  (`update_card` or `pay_invoice` with the invoice ID) drives the banner.
 - **Recovery:** `active`, and the banner clears.
 - **Stripe gives up:** `ended`.
 
@@ -1049,38 +981,19 @@ Sneat Work keeps no timer of its own.
 
 #### REQ: lifecycle-refunds-disputes
 
-Refunds and disputes go through Paymentus, which owns the financial outcome
-(moneymodule refund policy, `refund-lifecycle`). **Sneat Work stores no refund
-or dispute state.** Paymentus expresses the outcome through the subscription's
-own facts. There is one trigger, based on **settled** outcomes only.
+Refunds and disputes go through Paymentus, which owns the outcome (paymentus
+`subscription-entitlements` REQ reversal-outcomes, `refund-lifecycle`). Sneat
+Work stores no refund, dispute or subscription state; it sees only E.
 
-**When Paymentus cancels at once.** Paymentus cancels the subscription
-immediately, and its `ended` fact makes the user Free, when both hold:
+- **Ends Pro:** a settled full reversal (succeeded refunds, lost disputes and
+  out-of-band refunds reaching the captured amount) of the **current**
+  period's invoice. Paymentus cancels the subscription through a task bound
+  to that subscription and invoice, which re-reads the subscription when it
+  runs and does nothing if a later invoice has become the latest.
+- **Changes nothing:** an open dispute, a pending refund, a partial reversal,
+  or a reversal of an earlier period's payment.
 
-1. **It is the current period's payment.** Paymentus resolves the payment to
-   its invoice and subscription (PaymentIntent → invoice payments →
-   subscription), and the invoice is the subscription's latest invoice.
-2. **It is fully reversed by settled outcomes.** Succeeded refunds, plus lost
-   disputes, plus out-of-band refunds, reach the captured amount.
-
-The cancellation runs as an idempotent G7 task.
-
-**What does not cancel:**
-
-- **An open dispute.** It does not cancel, even when its funds are withdrawn,
-  so access is unchanged until the dispute is lost.
-- **A pending refund.** It does not cancel, because it can still fail.
-- **A partial reversal, or any reversal of an earlier period's payment.** It
-  changes nothing.
-
-Since cancellation happens only on a lost dispute, a later dispute win after
-cancellation cannot occur. Support re-grants by a new subscription where
-policy allows (OQ-12).
-
-`moneymodule` today counts an open dispute's withdrawn funds and pending
-refunds as money out (`dispute.go` `Withdrawn`, `target.go` `countsOut`). The
-trigger therefore needs a settled-only sum, including a lost-dispute amount.
-This is a Paymentus prerequisite (plan task 20).
+Support re-grants by a new subscription where policy allows (OQ-12).
 
 #### REQ: lifecycle-downgrade
 
@@ -1092,7 +1005,8 @@ When Pro stops holding:
   user performs an allowed billable action after the lapse becomes active,
   in that action's transaction. The others are paused (decision table).
 - **Counts.** `WorkPlanSync` moves the user from Pro to Free in every counted
-  space, placing them by their original `joinedAt` (REQ free-member-cap).
+  space. Their place in each first nine follows from their original
+  `joinedAt` (REQ free-member-cap).
 
 ### Archive and restore
 
@@ -1114,10 +1028,10 @@ When Pro stops holding:
   active ones.
 - **Last member.** The last member of a solo team can delete it or archive it
   (core REQ last-member-can-close). This needs a cleanup participant for every
-  module on the space. listus and meetingus register theirs (plan task 7), with
-  the same bounded pattern as `work`: a tombstone in the delete transaction, no
-  queries in it, and a delayed unnamed task that deletes the content in
-  batches. Sneat Work's `work` participant:
+  module on the space. listus and meetingus register theirs (plan task 7), each
+  reporting core's **deferred** outcome (core REQ last-member-can-close): a
+  tombstone in the delete transaction, no query in it, and a delayed unnamed
+  task that deletes the content in batches. Sneat Work's `work` participant:
   1. **In the delete transaction**, it deletes the member's R-W and sets R-D
      `deletedAt`, a tombstone. These are 2 writes, whatever the history.
   2. **Before the commit**, it enqueues an unnamed `WorkSpaceCleanup` task for
@@ -1145,7 +1059,7 @@ When Pro stops holding:
 
 | Case | Rule |
 |---|---|
-| Direct membership in a non-leaf unit | It counts unless it is an ancestor of another of the user's direct spaces (R27). |
+| Membership in a non-leaf unit | It counts unless it is an ancestor of another of the user's candidate memberships (R27). Propagation makes every team member a member of its ancestors, which therefore never count for them. |
 | Executives and department managers | Placed directly in Engineering only, Engineering is their team. Placed in Engineering and Backend, Backend is (R27). |
 | Team owners and administrators | Setting up spaces alone is free (R22). Admin actions are unbillable, and work even in paused spaces. |
 | Guests and resource sharing | No guest role. Shared-list edits by non-members need Pro or Business (REQ billable-actions, OQ-15). |
@@ -1160,19 +1074,28 @@ When Pro stops holding:
 
 #### REQ: home-page-one-read
 
-The sneat.work home page renders from `users/{uid}` alone: exactly one
-Firestore document read, including rules reads. It needs:
+The sneat.work home page renders **the spaces list from exactly 1 read**,
+`users/{uid}`, including rules reads: the briefs, each with `title`, `status`,
+`parentSpaceID` and `modules`. **Plan labels add exactly 2 more reads by ID**,
+loaded in parallel without blocking the list:
 
-- **its spaces:** the user's briefs, with `ancestors` titles (core);
-- **plan and banners:** `workPlan.pro`, with `status`, `until`,
-  `period`, `cancelAtPeriodEnd` and `paymentAction`;
-- **team states:** `activeSpaceID` and `countedSpaceIDs`. These give "Your
-  team", "Paused" and "Setting up". A Pro user has no paused team. Phase 2
-  adds `coveredSpaceIDs` for "Covered by …" (REQ business-coverage).
+- `users/{uid}/ext/work` (R-C): `activeSpaceID` and `soloSpaceIDs`, which with
+  the briefs give "Your team", "Paused" and "Setting up";
+- the entitlement E on the Personal Space: "Pro until {date}", the period, a
+  cancellation, and the dunning or **Complete payment** banner.
 
-The size bound is core REQ user-record-size. The plan summary adds about
-30 bytes per counted, shadowed or covered space. No feature in this spec may add a read
-to the home page.
+One read cannot serve both without copying Paymentus's entitlement into
+Sneat Work's record, which R32 rules out. Firestore rules authorise both from
+the path and the document itself (R-C by the `uid` in its path, E by its
+`payerUserID`), so neither adds a rules `get`.
+
+**Parent names.** Briefs carry only `parentSpaceID` (R33, R34). The list shows
+a team's parent chain ("Backend · Engineering · Acme") only where those
+parents are themselves in the list, which propagation makes the usual case;
+otherwise it shows the team alone. Reading parent space records for the chain
+would cost 1 read per parent, and is not done.
+
+No feature in this spec may add a read to the spaces list.
 
 ### Pricing page and price source
 
@@ -1222,60 +1145,35 @@ No price or limit numeral is typed into copy or code.
 #### REQ: cutover
 
 Existing sneat.work spaces carry no `work` marker. The founder ruled there are
-no existing customers. There are about 30 Work spaces today (the brief backfill
-updated 30). The cutover is therefore **one maintenance window with one global
-pass**, not a live migration.
+no existing customers, and there are about 30 Work spaces. The cutover is
+therefore **one maintenance window with one global pass**, not a live
+migration. Its exact steps are plan task 8; the spec fixes these invariants:
 
-1. **Identify.** An operator command lists the candidates: `company` and `team`
-   spaces with no `sneatclub` module and no other product's module. The founder
-   reviews the list.
-2. **Pause.** The host's configuration sets `work.maintenance = true`. The host
-   reads this flag from configuration, never from a database document. The
-   pass starts only once the rollout has completed and no instance with the
-   old configuration serves traffic. While the flag is set, in a marked space:
-   - the Work policy reports maintenance, so core refuses every grant
-     (including creation in a Work tree), removal, archive and restore with
-     `work_maintenance` (core REQ policy-required-for-marked-spaces);
-   - the gate refuses every write with `work_maintenance`.
-3. **Global pass**, over every approved tree and every user who is a direct
-   member of any space in them. It is idempotent, and it reads only source
-   records:
-   1. **Spaces.** Mark `work` on each space and `inheritUpward` on each root.
-      Write `ancestorSpaceIDs` and `ancestors` (core).
-   2. **Users.** For each user, across **all** their Work trees at once:
-      - sync every brief with `SetSpaceBrief` (`modules`, `ancestorSpaceIDs`,
-        `ancestors`, `status`), which recomputes `inheritedSpaceIDs`;
-      - compute the candidate, counted and shadowed sets and
-        `activeSpaceID`, pausing extras;
-      - set `pro` (null; there are no Pro buyers before launch) and
-        `sync {rev: 0}`.
-   3. **Memberships.** For each space, write an R-W per direct member, with
-      `counted` and `basis` from that member's computed sets and plan.
-      `joinedAt` is the member's contact `createdAt` where recorded, otherwise
-      the space's `createdAt`. Ties break by `uid`.
-   4. **Counts.** For each space, write R-D: counts, and `firstFree` by
-      `(joinedAt, uid)`.
-4. **Verify.** A second, read-only pass recomputes every derived value from
-   the source records and compares it with what was written:
-   - briefs, `inheritedSpaceIDs` and the user sets;
-   - R-W and R-D.
+- **Founder-approved list.** An operator command lists the candidate trees
+  (`company` and `team` spaces of no other product); the founder approves them.
+- **Still sources.** While `work.maintenance` is set, Sneat Work's policy names
+  the approved trees to core (core REQ policy-required-for-marked-spaces).
+  Before the first marker is written, core refuses every grant, removal,
+  archive, restore and guarded content write in those trees with
+  `work_maintenance`, marked or not. No write in an approved space can bypass
+  the audit, and no membership changes under the pass. The pass starts only
+  once no instance with the old configuration serves traffic.
+- **No paid state to lose.** LIVE Pro checkout stays off until the verify
+  passes (REQ pro-entitlement). The pass still reads each user's entitlement E
+  and derives `basis` from it; it never assumes Free.
+- **Recomputed from sources, idempotently.** The pass marks the approved
+  spaces, propagates memberships upward through core's standard path, and
+  writes each user's plan record, each membership's R-W (`joinedAt` from the
+  member contact's `createdAt`, else the space's; ties by `uid`) and each
+  space's R-D. A rerun deletes any R-W whose user is no longer a member, and
+  recomputes that user's plan record.
+- **Verified before resuming.** A read-only pass recomputes every derived
+  record and compares; the window ends only on a clean comparison. Then LIVE
+  checkout opens and the flag is cleared.
 
-   A membership change made in a candidate space before the pass marked it
-   shows up as a difference, and the pass is re-run until the comparison is
-   clean. Once every approved space is marked, no membership or status change
-   can happen in them until the flag is cleared, so a clean verify stays
-   true.
-5. **Resume.** The configuration sets `work.maintenance = false`, and the host
-   serves Work normally.
-
-**After the cutover**, every marked space has its R-D and its members' R-W.
-Creation commits them with the space (REQ admission-policy). There is no
-per-space readiness state. A marked space found without R-D is refused with
-`work_state_missing` and logged, never initialized on the fly.
-
-**Order.** The policy and the gate are deployed before the window. The window
-opens only once Pro checkout (plan task 9) and the upgrade sheet (plan
-task 12) exist, so that every refusal after it offers a way forward.
+After the cutover, creation commits R-D and the creator's R-W with the space
+(REQ admission-policy). A marked space without R-D is refused with
+`work_state_missing` and logged.
 
 Sneat Club squads and every other unmarked tree are untouched: no marker and no
 `inheritUpward`.
@@ -1286,9 +1184,10 @@ Sneat Club squads and every other unmarked tree are untouched: no marker and no
 
 Sneat Work states only its commercial terms. Everything else is a reference:
 
-- **Pro:** G7 `backend/stripesubs`: Start, Terms, Facts, Cancel, card update,
-  hosted invoice, plus the prerequisites Uncancel and Paymentus-decided
-  reversal outcomes (cancellation on a full reversal).
+- **Pro:** paymentus `subscription-entitlements` (the entitlement record E,
+  checkout, reversal outcomes, the change hook) over G7 `backend/stripesubs`
+  (Start, Terms, Facts, Cancel, card update, hosted invoice), plus the
+  prerequisite Uncancel.
 - **Period change:** `card-subscription-changes` REQ scheduled-price-change.
 - **Money movement:** paymentus `wallet-money-movements`.
 - **VAT:** paymentus `vat` REQ automatic-tax-everywhere, pending
@@ -1298,44 +1197,46 @@ Sneat Work states only its commercial terms. Everything else is a reference:
 - **Event dedup:** Paymentus `processedMessages` and the G7 stale-snapshot
   guard. The Sneat Work hooks add no dedup of their own.
 
-Sneat Work keeps no balance, ledger, invoice, prepaid capacity or refund state.
+Sneat Work keeps no balance, ledger, invoice, prepaid capacity, refund state
+or subscription state (R32).
 
 ## Storage layout
 
 **PROPOSAL, not approved.** Every record below needs the founder's explicit
 approval before it is built (backstage rule
-`storage-layout-needs-human-approval`). The `work` extension ID is itself a
-proposal: the `sneat-go-core/firestorepolicy` registry has `team` but no `work`.
+`storage-layout-needs-human-approval`). The plain-English review with every
+field, cost and example is the storage review prepared for the founder
+(R30: "Show me details first"). The `work` extension ID is itself a proposal:
+the `sneat-go-core/firestorepolicy` registry has `team` but no `work`.
 
-**Reuse considered.**
+**What the rulings changed.**
 
-- `users/{uid}` is the only record the home page reads, so the plan summary is
-  embedded there (1 read).
-- Membership stays in core.
-- The DataTug `proSubscription` and `proStarts` shapes are reused.
-- Paymentus records hold money, not entitlement.
+- **R31:** nothing is a field of `users/{uid}`; Sneat Work's per-user state is
+  the document `users/{uid}/ext/work`.
+- **R32:** the subscription is Paymentus's generic entitlement record E
+  (paymentus `subscription-entitlements`). The former R-A
+  (`proSubscription/current`) and R-B (`proStarts`) are gone, and so is `pro`
+  on the plan record.
+- **R33, R35:** no hierarchy or access field on the user record; upward access
+  is ordinary membership. `countedSpaceIDs` and `shadowedSpaceIDs` are gone:
+  they are computed from the briefs.
+- **R28:** no `pendingSync` marker. Round 3's `firstFree` list and
+  `PromoteFree` are gone: the first nine are computed from R-D's index.
+- **S1:** no record or key carries a mode.
 
 Collection names are prefixed with `work`, so collection-group queries never
-match another product's subcollections.
-
-Phase 1 records are R-A to R-G (plan task 1). The phase 2 fields are listed
-separately below and are approved with plan task 16.
+match another product's subcollections. Phase 1 records are R-C to R-G (plan
+task 1); phase 2 fields are approved with plan task 16.
 
 | ID | Path | Fields (example) | Written by | Read by |
 |---|---|---|---|---|
-| R-A | `spaces/{personalSpaceID}/ext/work/proSubscription/current` | DataTug `ProSubscription` fields: `subscriptionId`, `subscriptionGeneration`, `stripeStatus`, `currentPeriodStart`, `currentPeriodEnd`, `cancelAtPeriodEnd`, `openInvoiceId`, `stripeObservedAt`; plus `pendingStartRef`, `pendingStartAt`. No refund or dispute state. | Pro start endpoint (`pendingStart*`); G7 Facts hook | start endpoint, Facts hook |
-| R-B | `spaces/{personalSpaceID}/ext/work/proStarts/{ref}` | DataTug `ProStart` fields | start endpoint | G7 Ready, Terms and Facts |
-| R-C | `users/{uid}.workPlan` | `{pro: null \| {status:"active", until:2027-12-11T09:00Z, period:"year", cancelAtPeriodEnd:false, paymentAction:null}, activeSpaceID:"s_backend", activeSpaceChangedMonth:"2026-12", countedSpaceIDs:["s_backend"], shadowedSpaceIDs:["s_eng"], sync:{rev:7, afterSpaceID:"", at}, syncedRev:7}`. `pro` is non-null only while Pro holds. | `pro`, `sync.rev` and the `activeSpaceID` reset: Facts hook. `sync.afterSpaceID`, `syncedRev`: `WorkPlanSync`. The rest: admission policy, gate, settings, cutover | home page, policy, gate, `WorkPlanSync` |
-| R-D | `spaces/{S}/ext/work` | `{rev:41, counts:{free:10, pro:3}, firstFree:{u_ana:t1, …9}, lastActiveMonth:"2026-12", pendingSync:{u_ben:{rev:8, at}}, deletedAt}` | policy (including at creation), gate, Facts hook (`pendingSync`), `WorkPlanSync`, `PromoteFree`, cutover, `work` cleanup | gate, policy, `PromoteFree`, `WorkSpaceCleanup` |
-| R-W | `spaces/{S}/ext/work/workMembers/{uid}` | `{joinedAt, counted:true, basis:"free"}`. `basis` is meaningful only while `counted`. | policy, `WorkPlanSync`, gate (lazy convergence), cutover | gate, policy, `PromoteFree` query |
+| E | `spaces/{personalSpaceID}/ext/paymentus/entitlements/swork_pro` | Paymentus's record (paymentus `subscription-entitlements`) | Paymentus only | gate, policy, `WorkPlanSync`, home page labels |
+| R-C | `users/{uid}/ext/work` | `{entitlementSpaceID:"p_ana", activeSpaceID:"s_backend", activeSpaceChangedMonth:"2026-12", soloSpaceIDs:["s_draft"], sync:{rev:7, at}, syncedRev:7}` | policy, gate (selection), entitlement-changed hook (`sync.rev`, the lapse reset), `WorkPlanSync` (`syncedRev`), settings, cutover | home page labels, policy, gate, `WorkPlanSync` |
+| R-D | `spaces/{S}/ext/work` | `{counts:{free:10, pro:3}, freeMembers:{u_ana:t1, u_ben:t2, …}, lastActiveMonth:"2026-12", deletedAt}` | policy (including at creation), gate, `WorkPlanSync`, cutover, `work` cleanup | gate, policy, `WorkSpaceCleanup` |
+| R-W | `spaces/{S}/ext/work/workMembers/{uid}` | `{joinedAt, counted:true, basis:"free"}`. One per work-space membership, propagated ones included. `basis` is meaningful only while `counted`. | policy, `WorkPlanSync`, gate (actor correction), cutover | gate, policy |
 | R-E | `spaces/{S}/ext/work/workSpaceMonths/{YYYY-MM}` | `{spaceID, rootSpaceID, month, firstActionAt, firstActionBy, firstKind}` | gate, once per space and month | reports |
 | R-F | `spaces/{S}/ext/work/workSpaceMonths/{YYYY-MM}/workMemberMonths/{uid}` | `{userID, month, actions:54, counts:{standup:19, retro:4, list:31, task:0}, firstAt, lastAt}` | gate (read, then set) | reports |
 | R-G | `spaces/{S}/ext/work/workBillableActions/{sha256(actor\|operation\|mutationID)}` | `{actorID, operation, kind, at, month, basis, payloadHash, result:{item:"i1"}, expireAt}`. `result` is at most 1 KiB. | gate, created once | gate (replay) |
-
-**No mode dimension.** TEST and LIVE are separate Firebase projects (REQ
-test-live-isolation), so no Work record or key carries `live` or `test`. Round
-2's `.{mode}` maps and `{mode}_` keys are gone. The host's mode is
-configuration, checked at startup. The maintenance flag is configuration too.
 
 **Phase 2 fields** (REQ business-coverage):
 
@@ -1346,43 +1247,38 @@ configuration, checked at startup. The maintenance flag is configuration too.
   `{month, generation}`.
 - R-C `coveredSpaceIDs`.
 
-**Indexes and exemptions:**
+**Indexes and exemptions** (deployed by plan task 5):
 
-- **R-W:** composite `(counted, basis, joinedAt)`, collection scope. The
-  document ID (`uid`) is the implicit last order key, which gives
-  `PromoteFree` the `(joinedAt, uid)` order.
 - **R-E:** collection-group on `workSpaceMonths.month`.
 - **R-F:** collection-group composite `(userID, month)` on `workMemberMonths`.
   `actions` stays indexed, for `sum()`.
 - **R-D:** collection-group single-field on `ext.deletedAt`, for tombstone
-  recovery.
-- **Exemptions:** `counts.*`, `firstAt` and `lastAt` of R-F; `firstFree.*` and
-  `pendingSync.*` of R-D; and every field of R-G except `expireAt`. These are
-  exempted from single-field indexes. A TTL policy on R-G `expireAt` keeps
-  24 months (OQ-21).
-- **Core:** `parentSpaceID` and `ancestorSpaceIDs` array-contains.
+  recovery. It spans every extension document in the database.
+- **Exemptions:** `counts.*`, `firstAt` and `lastAt` of R-F; `freeMembers.*` of
+  R-D; and every field of R-G except `expireAt`. A TTL policy on R-G
+  `expireAt` keeps 24 months (OQ-21).
 
 ### Reads and writes per operation (honest counts)
 
-Each Sneat Work row counts only what it adds to today's code. The cold home
-page stays at **1 read**, whatever happens below.
+Each row counts only what Sneat Work adds to today's code. The spaces list
+stays at **1 read**; plan labels add 2 reads by ID. Task counts are listed
+apart from document writes.
 
-| Operation | Reads (by ID, in the transaction) | Writes |
-|---|---|---|
-| Home page | 1 (`users/{uid}`), including rules reads | 0 |
-| Grant into a work space (accept, add, SSO) | user and space (read today), then **+2**: S's R-D and the user's R-W. **Free user:** +1 space record per counted, shadowed and archived-brief membership (typically 1 to 2). **+2** on a setup transition: the creator's user and R-W. **+2 per ancestor** whose state changes, for the user or the creator: its R-D and R-W. **+2 per unfinished transition** converged on an allowed grant: that space's R-D and R-W | user and space (today), then **+2**: R-W and R-D. **+2** on a setup transition. **+2 per changed ancestor**. **+2 per converged transition**. **+1** `PromoteFree` task per space whose `firstFree` lost the user |
-| Create a space | + parent, by core | R-D + the creator's R-W, with the space (**+2**) |
-| Refused grant | as above, up to the refusal | 0 |
-| Removal | **+2**: S's R-D and the leaver's R-W. **+2** on shared→solo: the remaining member's user and R-W. **+2 per shadowed ancestor** that becomes counted again | **+2**: R-D, and the R-W delete. **+2** on shared→solo. **+2 per changed ancestor**. **+1** `PromoteFree` task when a `firstFree` member left |
-| Billable action, allowed | **+5** in one `GetMulti`: `users/{actor}`, R-D, R-W, R-G, R-F. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **+2**: R-G and R-F. **+2** on the space's first action of the month: R-E and R-D. **+1** `users/{actor}` when the action selects the active space. **+2** on a lazy correction: R-W and R-D, and +1 `PromoteFree` task if it freed a place |
-| Billable action, refused | **+5**, the same `GetMulti` | 0 (+1 unnamed task when a stale marker is seen) |
-| Billable action, replay | **+5**, the same `GetMulti` | 0 |
-| Pro fact | 2 (R-A, user) | 2 (R-A, R-C), +1 `pendingSync` update per counted space (bounded by the user-record ceiling; typically 1 to 3), and 1 `WorkPlanSync` task |
-| `WorkPlanSync` batch of 200 spaces | **401**: the user, and each space's R-W and R-D | up to 400 (R-W and R-D per corrected space; `pendingSync` cleared in the same R-D write) + 1 (user's `sync`) + 1 next-batch task |
-| `PromoteFree` | 1 R-D read and 1 query (≤ 9 documents), outside the transaction; inside it, 1 R-D and ≤ 9 R-W by ID | 1 (R-D) |
-| Archive or restore | per member: user and R-W, plus 2 per ancestor whose state changes. Per batch: space and R-D | per member: user (shared with core's brief sync) and R-W, plus 2 per changed ancestor. Per batch: R-D and the space's `statusTransition`. Batches are bounded by 450 writes and by encoded size: about 200 members |
-| Delete the last member's space | R-D and R-W | 2 (R-W delete, R-D tombstone), and 1 `WorkSpaceCleanup` task that deletes the history in batches of 450 |
-| Cutover global pass (about 30 spaces) | every approved space, its members' user records, contacts | marker and ancestors per space; brief sync and sets per user; R-W per member; R-D per space |
+| Operation | Reads (by ID, in the transaction) | Writes | Tasks |
+|---|---|---|---|
+| Home page | 1 for the spaces list; +2 for plan labels (R-C, E) | 0 | 0 |
+| Grant into a work space (accept, add, SSO) | user and space (core, today), then **+4**: R-C, E, S's R-D, the user's R-W. **Free user:** +1 to 2 space records (status correction). **+2 per space whose counted state changes** (its R-D and R-W), and on a setup transition the creator's R-C (+1). Core's propagation adds its own reads per ancestor (core REQ upward-membership) | **+3**: R-C, R-W, R-D. **+1 R-W per propagated ancestor** (counted false). **+2 per space whose counted state changes**. **+1** creator's R-C on a setup transition | 0 |
+| Create a space | + parent, by core | R-D + the creator's R-W + R-C (`soloSpaceIDs`), with the space (**+3**) | 0 |
+| Refused grant | as above, up to the refusal | 0 | 0 |
+| Removal | **+3**: R-C, S's R-D, the leaver's R-W. **+2** on shared→solo (the remaining member's R-C and R-W). **+2 per space that becomes counted again** | **+3**: R-C, R-D, the R-W delete. **+2** on shared→solo. **+2 per space that becomes counted again** | 0 |
+| Billable action, Pro actor | **+6**: R-C, R-D, R-W, R-G, R-F, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **+2**: R-G and R-F. **+2** on the space's first action of the month (R-E, R-D). **+2** on an actor correction (R-W, R-D) | 0 |
+| Billable action, Free actor | **+7**: as Pro, plus the user record; **+1 to 2** space records (status correction). **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
+| Billable action, refused or replayed | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
+| Pro fact (Paymentus) | Paymentus: E and its own; the hook: R-C (**+1**) | Paymentus: E; the hook: R-C (**+1**) | 1 `WorkPlanSync` |
+| `WorkPlanSync` batch of 200 spaces | **402**: the user, E, and each space's R-W and R-D | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
+| Archive or restore (core fan-out) | per member: R-C, E and the R-W and R-D of each space whose counted state changes | per member: R-W and R-D of each changed space; R-C when the active space changes | core's chain |
+| Delete the last member's space | R-D and R-W | 2 (R-W delete, R-D tombstone) | 1 `WorkSpaceCleanup`, which deletes the history in batches of 450 |
+| Cutover pass (about 30 spaces, a few hundred users) | per space: its members' user records and contacts, and E per user; the verify pass reads the same again, per run | per space: marker, R-D, one R-W per member; per user: R-C | 0 |
 
 **Large cases:**
 
@@ -1391,8 +1287,8 @@ page stays at **1 read**, whatever happens below.
 - **Bulk SSO onboarding into one team.** Every grant writes that team's R-D,
   and Firestore sustains about 1 write per second per document. Measure before
   sharding (OQ-20).
-- **A Pro user in 200 counted spaces** lapses: 200 marker writes in the Facts
-  transaction, then 1 sync batch of 401 reads and up to 401 writes.
+- **A Pro user in 200 counted spaces** lapses: 1 hook write, then 1 sync batch
+  of 402 reads and up to 401 writes.
 
 **Approved by:** pending
 
@@ -1407,7 +1303,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** Ana joins her first team
 **Given** Ana is Free with no work-space memberships, and is invited to Backend under Engineering under Acme, where others are members
 **When** she accepts
-**Then** she is a direct member of Backend, `countedSpaceIDs` = [Backend], `activeSpaceID` = Backend, and nothing was refused
+**Then** she is a member of Backend and of its ancestors, her counted set computed from her briefs is [Backend], `activeSpaceID` = Backend, and nothing was refused
 
 ### AC: second-team-needs-pro
 
@@ -1593,10 +1489,10 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 **Requirements:** sneat-work-plans#req:free-member-cap
 
-**Scenario:** a first-9 member goes Pro
+**Scenario:** a first-nine member goes Pro
 **Given** Backend has 10 Free members, and Gus is the 10th by join order
-**When** Hana, one of the first 9, goes Pro and `PromoteFree` has run
-**Then** Gus's standup is saved
+**When** Hana, one of the first nine, goes Pro and her sync reaches Backend
+**Then** Gus's next standup is saved, with no promotion task involved
 
 ### AC: lapse-takes-join-order-place
 
@@ -1605,7 +1501,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** a Pro lapse pushes a space over 9
 **Given** Backend has 9 Free members and Pro member Ben, who joined first
 **When** Ben's Pro ends and `WorkPlanSync` has run
-**Then** Ben is in `firstFree`, and the newest of the other 9 Free members is refused with `free_member_cap`
+**Then** Ben is in R-D's `freeMembers`, so he is in the first nine, and the newest of the other 9 Free members is refused with `free_member_cap`
 
 ### AC: grant-races-lapse
 
@@ -1737,10 +1633,10 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 **Requirements:** sneat-work-plans#req:test-live-isolation
 
-**Scenario:** separate projects
-**Given** a production project in LIVE and a staging project in TEST, each with a user Ana who is a member of Backend and holds Pro
-**When** staging processes a TEST cancellation fact for Ana, removes her from Backend and posts with mutation ID m1; production posts with m1
-**Then** production's membership, R-A, R-C, R-W, R-D, R-E, R-F and R-G for Ana are unchanged by anything staging did; production's post is applied; and the production home page read one document
+**Scenario:** TEST traffic on the production host
+**Given** the production host serves Sneat Work in `live`, with the TEST webhook route mounted for other products; Ana holds Pro in production
+**When** a TEST event for `swork_pro` arrives on that route, and staging cancels its own TEST subscription for Ana
+**Then** production writes no entitlement record and calls no Sneat Work hook, and Ana's production E, R-C, R-W and R-D are unchanged
 
 ### AC: pro-checkout-prices
 
@@ -1793,8 +1689,8 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 **Scenario:** which payment was reversed
 **Given** Ben paid November and December, and December's invoice is the subscription's latest
-**When** November's payment is fully refunded; then a dispute opens on December's payment and its funds are withdrawn; then the dispute is lost
-**Then** the November refund changes nothing; the open dispute changes nothing; and the loss makes Paymentus cancel the subscription, so Pro ends
+**When** November's payment is fully refunded; then December's is fully refunded, and January renews successfully before Paymentus's cancel task runs
+**Then** the November refund changes nothing; the cancel task for December re-reads the subscription, finds January is now the latest invoice, and cancels nothing; Pro holds
 
 ### AC: stale-fact-for-old-subscription
 
@@ -1803,7 +1699,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** a replaced subscription
 **Given** Ben's first subscription ended and he bought a new one
 **When** a delayed fact for the old subscription arrives
-**Then** R-A and R-C still describe the new subscription, and Pro holds
+**Then** E still describes the new subscription, Pro holds for the gate, and Sneat Work wrote no subscription state
 
 ### AC: fact-replay-no-double-effect
 
@@ -1811,8 +1707,8 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 **Scenario:** webhook idempotency
 **Given** a Stripe event for Ben's subscription was processed
-**When** it is redelivered, or an older snapshot arrives late
-**Then** Paymentus ignores the resend, the stale guard drops the old fact, and R-A, R-C, R-D and R-W are unchanged
+**When** it is redelivered
+**Then** Paymentus ignores the resend, the entitlement-changed hook is not called again, and R-C, R-D and R-W are unchanged
 
 ### AC: home-page-one-read
 
@@ -1821,7 +1717,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** the plan on the home page
 **Given** a signed-in Free user with a counted active team, a paused team and a solo space
 **When** the sneat.work home page renders cold
-**Then** exactly one Firestore document was read, including rules reads, and the page shows "Your team", "Paused", "Setting up" and parent names
+**Then** the spaces list rendered from exactly 1 read, including rules reads; plan labels added exactly 2 more reads by ID (R-C and E); and the page shows "Your team", "Paused", "Setting up", and a team's parent chain only where those parents are in the list
 
 ### AC: home-page-one-read-pro
 
@@ -1830,7 +1726,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** a cancelling Pro user
 **Given** a signed-in user holding a cancel-at-period-end Pro subscription, a direct member of two teams in different organisations
 **When** the sneat.work home page renders cold
-**Then** exactly one Firestore document was read, including rules reads; the page shows "Pro until {date}" and both teams; and no team is shown as "Paused"
+**Then** the spaces list rendered from exactly 1 read and the plan labels from exactly 2 more by ID, including rules reads; the page shows "Pro until {date}" and both teams; and no team is shown as "Paused"
 
 ### AC: pricing-page-content
 
@@ -1904,15 +1800,6 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **When** Dan accepts an invitation to Acme
 **Then** Dan is admitted; Ana's counted stays [Backend] and Acme is in her shadowed set; and her `SwitchTeam` from Backend to Frontend still succeeds
 
-### AC: promote-free-race
-
-**Requirements:** sneat-work-plans#req:free-member-cap
-
-**Scenario:** a lapse between the query and the rewrite
-**Given** Backend has 10 Free members and Pro member Ben, who joined first; Hana and Ivo joined at the same millisecond; Hana, one of the first 9, has just gone Pro, and `PromoteFree` has run its query
-**When** Ben's Pro lapses and his sync reaches Backend before `PromoteFree`'s transaction
-**Then** `PromoteFree` sees `rev` changed and selects again; `firstFree` ends with Ben by join order; and between Hana and Ivo the lower `uid` ranks first, on every run
-
 ### AC: restore-races-acceptance
 
 **Requirements:** sneat-work-plans#req:admission-policy
@@ -1945,18 +1832,18 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:cutover
 
 **Scenario:** one user in two approved trees
-**Given** Ana is a direct member of Backend in tree Acme and of Data in tree Globex, both approved, each with other members; Chloe leaves Backend during the window, before the pass marks it
-**When** the global pass and the verify pass run
-**Then** Ana's briefs for both trees carry `work`, `ancestorSpaceIDs`, `ancestors` and `status`; her `inheritedSpaceIDs` include both trees' ancestors; her counted set is [Backend, Data] with one active and one paused; Chloe's removal, made before Backend was marked, is reported by the first verify run; the re-run verify is clean; and a removal attempted after marking is refused with `work_maintenance`
+**Given** Ana is a member of Backend in tree Acme and of Data in tree Globex, both approved, each with other members; Chloe left Backend after an earlier pass run had written her R-W
+**When** maintenance starts, the pass reruns, and the verify pass runs
+**Then** every write into Acme or Globex during the window, including a standup in a not yet marked space, was refused with `work_maintenance`; Ana is a member of each tree's ancestors through core's standard path; her counted set is [Backend, Data] with one active and one paused; Chloe's R-W is deleted and her plan record recomputed; and the verify is clean
 
 ### AC: stalled-sync-bounded
 
 **Requirements:** sneat-work-plans#req:concurrency-and-convergence
 
-**Scenario:** a stalled plan sync
-**Given** Backend has 9 Free members (Chloe is the ninth by `(joinedAt, uid)`) and Pro member Ben, who joined first; Ben's Pro lapses; his `WorkPlanSync` tasks are held back (emulator task stub); Ben stays idle
-**When** Chloe posts at 14 minutes and again at 16 minutes of simulated time, then the tasks are released, and she posts again
-**Then** R-D showed `pendingSync.ben` from the lapse on; Chloe's post at 14 minutes is saved; her post at 16 minutes is refused with `work_sync_pending` while members 1 to 8 still post; a replacement sync task was enqueued; and after release, Ben is in `firstFree` and Chloe is refused with `free_member_cap`
+**Scenario:** brief catch-up after a lapse (R28)
+**Given** Backend has 9 Free members and Pro member Ben, who joined first; Ben's Pro lapses and his `WorkPlanSync` is held back; Ben stays idle
+**When** Chloe, ninth by `(joinedAt, uid)`, posts during the hold; then the sync is released and she posts again
+**Then** her post during the hold is saved (catch-up is allowed); after the sync, Ben is in the first nine and Chloe is refused with `free_member_cap`; and a hold past 10 minutes made her post enqueue a replacement sync
 
 ### AC: partial-refunds-reach-full
 
@@ -1965,16 +1852,16 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** cumulative settled reversals
 **Given** Ben paid €11 for the current month
 **When** Paymentus refunds €5 (succeeded), then €6 that stays `pending`, then the €6 succeeds
-**Then** Pro holds after the first and while the second is pending; when it succeeds, Paymentus cancels the subscription and Pro ends; and R-A holds no refund state
+**Then** Pro holds after the first and while the second is pending; when it succeeds, Paymentus ends the subscription and Pro ends; and Sneat Work holds no refund state
 
 ### AC: pro-null-until-holds
 
 **Requirements:** sneat-work-plans#req:pro-entitlement
 
 **Scenario:** 3DS on the first payment
-**Given** on staging (Stripe TEST), Ana's first Pro payment needs 3DS, and her subscription is `incomplete`
-**When** the Facts hook processes the `incomplete` fact, and later the `active` fact
-**Then** `workPlan.pro` stays `null` after the first, so her client does not resubmit; after the second it is non-null and the client resubmits once; and production holds no record of either
+**Given** on staging, Ana's first Pro invoice needs 3DS after the card page
+**When** she reopens the upgrade sheet, completes the hosted invoice, and the facts arrive
+**Then** before payment E does not hold and shows `actionInvoiceID`, the sheet offers Complete payment, and her client does not resubmit; after payment E holds and the client resubmits once
 
 ### AC: archived-space-refuses
 
@@ -1985,68 +1872,59 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **When** Ben calls the real list-item reorder endpoint, and Erin accepts her invitation
 **Then** both are refused with `space_archived`; the item order is unchanged; no R-G, R-F, R-E or R-W was written; and Erin's invitation stays open
 
-### AC: partial-sync-not-complete
-
-**Requirements:** sneat-work-plans#req:concurrency-and-convergence
-
-**Scenario:** an interrupted multi-batch sync
-**Given** Ana is in 450 counted spaces and her Pro lapses (sync rev 8)
-**When** the first 200-space batch commits and the second batch's task is dropped; 12 minutes later she posts; then, before that replacement finishes, she buys Pro again (rev 9)
-**Then** after batch one, `sync.afterSpaceID` names the 200th space and `syncedRev` is still below 8; her post enqueued a replacement; the rev-8 tasks stop on seeing rev 9; and only after rev 9's final batch does `syncedRev` become 9, with every space's basis `pro`
-
-### AC: pending-marker-cleared-on-leave
-
-**Requirements:** sneat-work-plans#req:concurrency-and-convergence
-
-**Scenario:** a marker on a space the sync will not visit
-**Given** Ben's Pro lapses while he is counted in Backend and Data, and his sync is held back, so both R-D carry `pendingSync.ben`
-**When** Ben leaves Backend, 20 minutes pass, and Chloe (ninth in Backend's `firstFree`) posts
-**Then** Ben's removal removed `pendingSync.ben` from Backend's R-D in the same write; Chloe's post is saved; and the released sync clears Data's marker
-
 ### AC: lazy-upgrade-promotes-next
 
 **Requirements:** sneat-work-plans#req:free-member-cap, sneat-work-plans#req:billable-gate
 
 **Scenario:** a first-nine member upgrades and acts first
-**Given** Backend has 10 Free members; Hana, one of the first 9, buys Pro, and her sync is held back
-**When** Hana posts in Backend
-**Then** her post is saved with basis `pro`; in the same transaction she leaves `firstFree`; an unnamed `PromoteFree` task was enqueued; and after it runs the 10th member's standup is saved
+**Given** Backend has 10 Free members; Hana, one of the first nine, buys Pro, and her sync is held back
+**When** Hana posts in Backend, and then the 10th member posts
+**Then** Hana's post is saved with basis `pro` and, in the same transaction, her R-W and R-D's `freeMembers` drop her; the 10th member's standup is then saved
 
 ### AC: first-nine-tie-inline
 
 **Requirements:** sneat-work-plans#req:free-member-cap
 
-**Scenario:** a tie at ninth place without PromoteFree
-**Given** Backend's `firstFree` is full, its ninth entry is Ivo, and Hal joined at the same millisecond as Ivo with a lower `uid`
-**When** Hal's membership starts counting (he becomes Free) and no `PromoteFree` runs
-**Then** Hal enters `firstFree` and Ivo is evicted, by the `(joinedAt, uid)` comparison, in the same transaction
+**Scenario:** a tie at ninth place
+**Given** Backend has 9 Free members, the ninth is Ivo, and Hal joins with the same `joinedAt` as Ivo and a lower `uid`
+**When** Hal and Ivo each post
+**Then** Hal is in the first nine and Ivo is refused with `free_member_cap`, by the `(joinedAt, uid)` order
 
-### AC: two-checkouts-one-subscription
+### AC: restored-child-shadows-parent-at-once
 
-**Requirements:** sneat-work-plans#req:pro-entitlement
+**Requirements:** sneat-work-plans#req:billable-gate, sneat-work-plans#req:counted-memberships
 
-**Scenario:** duplicate checkouts
-**Given** Ana opens the upgrade sheet in two tabs and chooses monthly in the first, then yearly in the second; separately, Ben already holds yearly Pro
-**When** both tabs request a checkout and Ana pays in each tab that shows one, and Ben starts a monthly checkout
-**Then** both tabs show the same monthly checkout, so Paymentus holds one billable subscription for Ana, monthly; the second tab says she can switch to yearly after it completes; Ben is refused with `already_pro` and offered the period change
+**Scenario:** a restore before the fan-out reaches Ana
+**Given** Ana (Free) is a member of Engineering and its child Backend, both with other members; Backend is archived, so Engineering is her counted, active team
+**When** Backend is restored, and before the fan-out reaches Ana she posts a retro in Engineering
+**Then** the gate reads Backend's space record, corrects her view in memory (Backend counted, Engineering shadowed), and refuses with `pro_required`; nothing is written
 
-### AC: abandoned-checkout-keeps-pro
+### AC: left-child-kept-parent
 
-**Requirements:** sneat-work-plans#req:pro-entitlement
+**Requirements:** sneat-work-plans#req:counted-memberships
 
-**Scenario:** a second subscription that never pays
-**Given** Ben holds paid yearly Pro on `sub_1`, and a stray second subscription `sub_2` is created and stays `incomplete` after a failed 3DS
-**When** the facts for `sub_2` arrive
-**Then** R-A still names `sub_1`, `workPlan.pro` is unchanged, and Ben holds Pro
+**Scenario:** leaving a team but not its department
+**Given** Ana (Free) joined Backend and was propagated into Engineering and Acme, each with other members
+**When** she leaves Backend
+**Then** she stays a member of Engineering and Acme; her counted set becomes [Engineering]; and her next standup in Engineering is saved with basis `free`
 
-### AC: replacement-ordered-by-generation
+### AC: solo-owner-first-standup
 
-**Requirements:** sneat-work-plans#req:pro-entitlement
+**Requirements:** sneat-work-plans#req:active-space
 
-**Scenario:** facts observed out of order
-**Given** Ben's old subscription ended and he bought a new one; Paymentus delivers subscription generations (plan task 21)
-**When** the new subscription's fact, observed earlier, commits after the old subscription's fact, observed later
-**Then** R-A describes the new subscription, Pro holds, and the observation guard compared each snapshot only with its own subscription's last observation
+**Scenario:** the first standup in a solo team
+**Given** Ana (Free) has just created the solo team Draft and has no counted membership
+**When** she posts a standup in Draft
+**Then** it is saved, Draft becomes her active space, and no rank check applied, because a solo space has no Free-member index
+
+### AC: checkout-off-until-cutover
+
+**Requirements:** sneat-work-plans#req:pro-entitlement, sneat-work-plans#req:cutover
+
+**Scenario:** LIVE Pro before the window ends
+**Given** the production host before the cutover verify passes
+**When** a user opens the upgrade sheet
+**Then** Pro checkout is unavailable in production and no entitlement record is created; on staging the same request opens a checkout
 
 ### AC: business-two-units
 
@@ -2091,7 +1969,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** mixed Business coverage on the home page (phase 2)
 **Given** a signed-in Free user with a counted team and a team covered by Acme's Business
 **When** the sneat.work home page renders cold
-**Then** "Your team" and "Covered by Acme" are shown, and exactly one Firestore document was read, including rules reads
+**Then** "Your team" and "Covered by Acme" are shown; the spaces list read 1 document and the plan labels 2 more by ID, including rules reads
 
 ## Rehearse Integration
 
@@ -2109,19 +1987,19 @@ scaffolded by the plan task that owns each AC.
 | Free user joining their first team | first-team-free ✱ | 1 | 6 |
 | Free user attempting a second team | second-team-needs-pro ✱, invitation-never-blocked ✱, switch-team ✱, switch-team-rolls-back ✱ | 1 | 6, 12 |
 | Setup spaces (R22) | setup-spaces-free ✱, setup-space-gets-members ✱, setup-space-solo-again, setup-ancestor-not-counted ✱, solo-child-keeps-parent, solo-team-delete | 1 | 6 |
-| Inherited organisational memberships | direct-parent-counts-once ✱, siblings-count-twice, parent-counts-again-on-leave ✱, active-space-only ✱, pro-posts-in-parent ✱ | 1 | 6 |
+| Organisational memberships (propagated upward, R35) | direct-parent-counts-once ✱, siblings-count-twice, parent-counts-again-on-leave ✱, active-space-only ✱, pro-posts-in-parent ✱, left-child-kept-parent ✱, solo-owner-first-standup | 1 | 6 |
 | Pro user joining multiple teams | pro-across-organisations ✱ | 1 | 9 |
 | Pro user across multiple organisations | pro-across-organisations ✱ | 1 | 9 |
-| Concurrent membership requests | concurrent-acceptances ✱, grant-races-lapse ✱, concurrent-first-actions-after-downgrade ✱, restore-races-acceptance ✱, plan-sync-idempotent, partial-sync-not-complete ✱, stalled-sync-bounded ✱, pending-marker-cleared-on-leave ✱ | 1 | 6, 9 |
-| The 9-Free-member cap (R23) | tenth-free-member-cap ✱, pro-actor-never-capped ✱, pro-members-not-counted, next-in-line-promoted, lapse-takes-join-order-place ✱, promote-free-race ✱, first-nine-tie-inline, lazy-upgrade-promotes-next ✱ | 1 | 6 |
-| Successful and unsuccessful upgrades | upgrade-resumes-acceptance ✱, upgrade-resumes-draft ✱, abandoned-upgrade-keeps-invitation ✱, sheet-not-repeated, pro-null-until-holds | 1 | 9, 12 |
+| Concurrent membership requests | concurrent-acceptances ✱, grant-races-lapse ✱, concurrent-first-actions-after-downgrade ✱, restore-races-acceptance ✱, restored-child-shadows-parent-at-once ✱, plan-sync-idempotent, stalled-sync-bounded ✱ | 1 | 6, 9 |
+| The 9-Free-member cap (R23) | tenth-free-member-cap ✱, pro-actor-never-capped ✱, pro-members-not-counted, next-in-line-promoted, lapse-takes-join-order-place ✱, first-nine-tie-inline, lazy-upgrade-promotes-next ✱ | 1 | 6 |
+| Successful and unsuccessful upgrades | upgrade-resumes-acceptance ✱, checkout-off-until-cutover, upgrade-resumes-draft ✱, abandoned-upgrade-keeps-invitation ✱, sheet-not-repeated, pro-null-until-holds | 1 | 9, 12 |
 | Subscription expiration and downgrade | concurrent-first-actions-after-downgrade ✱, cancel-keeps-pro-until-period-end, undo-cancel, failed-payment-grace, refund-binds-to-period ✱, partial-refunds-reach-full ✱, stale-fact-for-old-subscription | 1 | 9 (undo-cancel after Paymentus Uncancel) |
 | Team hierarchy restructuring | sub-team-replaces-parent ✱, archive-join-restore ✱; core ACs | 1 | 2, 6 |
 | Monthly and annual pricing | pro-checkout-prices ✱, period-change-at-renewal | 1 | 9 (after scheduled-price-change) |
 | VAT-inclusive checkout | pro-checkout-prices ✱ (paymentus `vat` automatic tax) | 1 | 9 |
 | Business VAT registration and reverse charge | paymentus `buyer-business-billing` ACs | 2 | 14, 16 |
-| Payment webhook idempotency | fact-replay-no-double-effect ✱, stale-fact-for-old-subscription ✱, replacement-ordered-by-generation ✱, test-live-isolated ✱, host-mode-mismatch-refused | 1 | 6, 9 |
-| Duplicate checkouts | two-checkouts-one-subscription ✱, abandoned-checkout-keeps-pro ✱ | 1 | 9, 21 |
+| Payment webhook idempotency | fact-replay-no-double-effect ✱, stale-fact-for-old-subscription ✱, test-live-isolated ✱, host-mode-mismatch-refused; paymentus `subscription-entitlements` ACs | 1 | 6, 9, 21 |
+| Duplicate checkouts | paymentus `subscription-entitlements` two-tabs-one-subscription, abandoned-checkout-keeps-plan | 1 | 21 |
 | Server-side entitlement enforcement | unclassified-route-refused ✱, reorder-refused-keeps-order ✱, archived-space-refuses ✱, shared-list-non-member ✱, audit-and-counters-atomic ✱, lost-response-retry ✱, conflicting-mutation-id ✱, monthly-totals, new-space-created-with-state ✱, maintenance-refuses-work-writes, cutover-user-across-two-trees ✱, cutover-leaves-club-untouched | 1 | 6, 7, 8 |
 | Home page and pricing | home-page-one-read ✱, home-page-one-read-pro ✱, pricing-page-content, price-contract-verified | 1 | 11, 12, 13 |
 | Business units and usage | business-two-units ✱, business-covered-not-counted ✱, mid-month-business-purchase ✱, pro-only-activity-billed ✱, home-page-covered-one-read | 2 | 16 |
@@ -2149,10 +2027,7 @@ in the plan.
   content change, including votes, reactions, moves and reorders; facilitation
   and admin are unbillable.
 - **OQ-6, a buyer with no Personal Space.** Recommendation: create it before
-  checkout.
-- **OQ-9, the home of the Sneat Work backend (blocks phase 1).**
-  Recommendation: a new `sneat-work/backend` Go module, like `datatug/backend`,
-  wired by sneat-go.
+  checkout, and record it in R-C `entitlementSpaceID`.
 - **OQ-10, an immediate prorated period switch.** Recommendation: not offered.
 - **OQ-12, refund terms.** Recommendation: no pro-rata refunds; refunds as the
   law requires, or by support decision. Pro is cancelled only on a settled
@@ -2196,7 +2071,7 @@ in the plan.
     The "non-solo" half is the author's reading of R22, which says solo spaces
     don't count.
 
-Resolved by rulings and removed: OQ-3 (UTC month), OQ-4 (R27), OQ-5 and OQ-23
+Resolved by rulings and removed: OQ-9 (R29), OQ-3 (UTC month), OQ-4 (R27), OQ-5 and OQ-23
 (R22), OQ-7 (Pro actors are never refused, R23), OQ-8 (R23), OQ-11 (the retry
 window in `stripe-settings`), OQ-16 (archived spaces never count), OQ-19 (the
 price contract), OQ-24 (R24 and R26), OQ-26 (R26).

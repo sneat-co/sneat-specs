@@ -170,6 +170,28 @@ are marked, and a later ruling wins.
 27. Asked whether Ana, a direct member of the Engineering department and of the
     Backend team inside it through two explicit invitations, counts one team or
     two on Free: "One". Only her lowest spaces count.
+28. Asked when the 10th Free member must stop posting after another member's
+    Pro lapses: "Allow brief catch-up". Counts may catch up for up to about
+    15 minutes, best effort, with no blocking until they are proven fresh.
+29. Asked where the Sneat Work backend lives: "sneat-work/backend". A new Go
+    module in the sneat-work repository, wired by sneat-go.
+30. Asked to approve the storage layout: "Show me details first". Every
+    record, field and cost is shown to him in plain English before approval.
+31. On storing Sneat Work fields on the user document: "/users/{uid}.anything
+    is wrong. The record shoudl always be an ID. We can do
+    /users/{uid}/ext/work"
+32. On a Work-specific Pro subscription record: "Wait a second, why plan data
+    is specific to extension? Should not it be generic paymentus data?"
+33. On ancestor lists in user briefs: "Spaces hiearchy belongs to speceus. It
+    has no place on user record"
+34. Asked whether `parentSpaceID` (and `modules`) may stay on user briefs:
+    "Keep it".
+35. On how upward membership is stored: "Spaceus has standard way to add
+    memebers to space - we should use that. It's not concern of sneat work how
+    it's done", and, on which modules own it: "Spaceus and contactius
+    probably".
+36. On updating member briefs when a space changes: "Updateding members with
+    space brief should be a task that run bach updates"
 
 The fleet VAT principle is from the brief (§3), in the founder's words: "All
 advertised product prices are inclusive of applicable VAT, regardless of

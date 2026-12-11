@@ -21,14 +21,15 @@ Implements [`sneat-work-plans`](../../features/sneat-work-plans/README.md) and
 It spans these repos:
 
 - sneat-co/sneat-core-modules (hierarchy and admission);
-- sneat-co/contactus (two grant paths, removal, archive_contact);
+- sneat-co/contactus (grant paths, upward propagation, removal,
+  archive_contact);
 - sneat-co/sneat-go-core (the `work` extension registration);
-- sneat-co/sneat-firebase (rules allowlist, indexes, TTL, exemptions);
-- the Sneat Work backend (its home is feature OQ-9);
+- sneat-co/sneat-firebase (rules, indexes, TTL, exemptions);
+- `sneat-work/backend`, a new Go module in sneat-co/sneat-work (R29);
 - github.com/sneat-co/meetingus and sneat-co/listus (write classification);
 - sneat-co/sneat-go (wiring only);
-- sneat-co/paymentus (catalogue, G7 prerequisites; phase 2 metering and
-  business billing);
+- sneat-co/paymentus (`subscription-entitlements`, catalogue, G7
+  prerequisites; phase 2 metering and business billing);
 - sneat-co/sneat-work and sneat-co/sneat-astro (app, pricing page and price
   contract).
 
@@ -41,8 +42,8 @@ Umbrella: [sneat-co/backstage#898](https://github.com/sneat-co/backstage/issues/
 Journeys 1 and 2 of the feature, walked in a browser in Stripe TEST with no
 reload between steps:
 
-1. **Join.** Ana is a member of Backend and an inherited member of its
-   parents; nothing is asked.
+1. **Join.** Ana is a member of Backend and, through core's propagation, of
+   its parents; nothing is asked.
 2. **First standup.** Saved; the home page shows Free with one team, Backend.
 3. **Invited to Frontend.** The invitation arrives, never blocked.
 4. **Accept.** Refused, with the sheet; the invitation stays open.
@@ -54,27 +55,29 @@ Task 15 owns this end-to-end test.
 ### Prerequisites and ordering
 
 1. **Founder approval of storage (task 1)** gates every phase 1 write path, in
-   core and in Sneat Work. It covers core's fields, R-A to R-G (including the
-   audit R-G), the indexes, exemptions and TTL, and the `work` extension. The
-   phase 2 fields (R-H, R-D `coverage` and `reported`, R-C `coveredSpaceIDs`)
-   are approved with task 16.
+   core, Paymentus and Sneat Work: core's space fields, the Paymentus
+   entitlement record E, R-C to R-G (including the audit R-G), the indexes,
+   exemptions and TTL, and the `work` extension. The founder reviews them in
+   the plain-English storage review first (R30). The phase 2 fields (R-H, R-D
+   `coverage` and `reported`, R-C `coveredSpaceIDs`) are approved with
+   task 16.
 2. **Founder answers to the blocking open questions:** feature OQ-1 (the
-   marker) and OQ-9 (the backend's home) block tasks 4 to 9.
-3. **Core, contactus, sneat-go-core and sneat-firebase** (tasks 2 to 5) come
-   before the Sneat Work backend (task 6).
+   marker) blocks tasks 4 to 9. OQ-9 is resolved by R29.
+3. **Core, contactus, sneat-go-core and sneat-firebase** (tasks 2 to 5, and
+   the core prerequisite task 22, `brief-fanout-batched`) come before the
+   Sneat Work backend (task 6).
 4. **The cutover (task 8)** is one maintenance window with one global pass
    over the roughly 30 Work spaces. It waits for Pro checkout (task 9) and the
    upgrade sheet (task 12), so that every refusal after it offers a way
-   forward.
+   forward. LIVE checkout stays off until its verify passes.
 5. **Paymentus prerequisites** (tasks 17 to 21) come before the Pro product
    (task 9):
    - `automatic-tax-on` landed and tagged;
    - scheduled-price-change built;
    - G7 Uncancel;
-   - reversal outcomes: a settled full reversal of the current payment cancels
-     the subscription;
-   - one billable subscription per person and product, subscription
-     generations, and a per-subscription observation guard.
+   - paymentus `subscription-entitlements` (tasks 20 and 21): the generic
+     entitlement record, checkout, generations, reversal outcomes and the
+     change hook (R32).
 
    Catalogue rows are added only after `automatic-tax-on` is tagged (task 10).
 6. **Phase 2 (task 16)** starts only when paymentus `metered-billing` and
@@ -93,8 +96,10 @@ Task 15 owns this end-to-end test.
 Show the founder:
 
 - the core fields (`ancestorSpaceIDs`, `ancestors`, `inheritUpward`, child
-  counters, `inheritedSpaceIDs`, `statusTransition`) and the core backfill;
-- the feature's phase 1 records R-A to R-G, including the audit R-G, its
+  counters, `briefRev` and fan-out progress, all on space records) and the
+  core backfill;
+- the Paymentus entitlement record E (paymentus `subscription-entitlements`);
+- the feature's phase 1 records R-C to R-G, including the audit R-G, its
   24-month TTL and its stored `result`;
 - the indexes, single-field exemptions and collection-group names;
 - the `work` extension registration.
@@ -113,7 +118,10 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 
 - unlimited nesting and one-transaction registration;
 - child counters, and DeleteSpace without its in-transaction query;
-- opt-in upward membership and the inherited-rights allowlist;
+- the hierarchy on space records only (R33), with briefs keeping
+  `parentSpaceID` and `modules` (R34);
+- opt-in upward propagation as ordinary membership (R35; the contactus side
+  is task 3), and manager-role checks on space settings;
 - the admission port (prepare before apply), failing closed for marked spaces,
   plus the removal and status hooks, `SwitchTeam`, last-member delete and
   archive routes, and the user-record ceiling;
@@ -121,15 +129,13 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 - the write-gate port (`WriteClassifier` and the two-phase `WriteGate`) in
   every `dal4spaceus` runner, plus `RunGuardedWrite`, the guard against
   module writes in their own transactions, the startup check that the gate is
-  registered, and `write_gate_unavailable`;
-- status transitions that read everything before any write, with batches
-  bounded by 450 writes and 4 MiB (halving on failure), a monotonic
-  `statusRev`, follower batches that wait for the committed transition, and
-  restore refused under an archived parent;
-- bounded cleanup participants: a tombstone in the delete transaction and a
-  delayed unnamed task for content;
+  registered, typed refusals carrying their HTTP status, and
+  `write_gate_unavailable`;
+- maintenance refusals for marked spaces and named trees;
+- restore refused under an archived parent; the status fan-out is task 22;
+- the deferred cleanup outcome;
 - `SwitchTeam` preparing removal and grant against one in-memory view;
-- brief sync, and the Club squads backfill (no `inheritUpward`).
+- the Club squads backfill (no `inheritUpward`).
 
 ### Task 3: contactus grant paths and removals
 
@@ -163,34 +169,54 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 **Depends-On:** 1, 2
 **Status:** planning
 
-- The `isInheritedMember` allowlist, never on contactus, invitus, paymentus or
-  work.
-- The `parentSpaceID` and `ancestorSpaceIDs` indexes.
-- The R-W composites and the collection groups `workSpaceMonths` and
-  `workMemberMonths`.
-- Single-field exemptions on R-F and R-G, and the TTL on R-G `expireAt`.
+- **Rules.** No inherited-access rule: propagated members are ordinary
+  members (R35). R-C readable by the `uid` in its path; E readable by its
+  `plan.payerUserID` or a member of its entitlement space, with no rules
+  `get`; no client writes to either.
+- **Indexes.** `parentSpaceID` and `ancestorSpaceIDs` on spaces; the
+  collection groups `workSpaceMonths` (`month`) and `workMemberMonths`
+  (`userID, month`); the collection-group single-field index on
+  `ext.deletedAt`, for tombstone recovery.
+- **Exemptions.** R-F `counts.*`, `firstAt`, `lastAt`; R-D `freeMembers.*`;
+  every R-G field but `expireAt`. The TTL on R-G `expireAt`.
+- **Test.** The `monthly-totals` AC runs against the deployed configuration
+  on staging.
 
 ### Task 6: Sneat Work backend: policy, gate, audit and limits
 
 **Id:** task-6
-**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:promote-free-race, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:archived-space-refuses, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:solo-team-delete, sneat-work-plans#ac:audit-and-counters-atomic, sneat-work-plans#ac:lost-response-retry, sneat-work-plans#ac:conflicting-mutation-id, sneat-work-plans#ac:monthly-totals
-**Depends-On:** 2, 3, 4
+**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:archived-space-refuses, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:solo-team-delete, sneat-work-plans#ac:audit-and-counters-atomic, sneat-work-plans#ac:lost-response-retry, sneat-work-plans#ac:conflicting-mutation-id, sneat-work-plans#ac:monthly-totals
+**Depends-On:** 2, 3, 4, 22
 **Status:** planning
 
-In the backend whose home OQ-9 decides, build:
+In `sneat-work/backend` (R29), build:
 
-- the admission policy: candidate, counted and shadowed memberships, setup
-  transitions, the active space, R-W, R-D, `firstFree` and `rev`,
-  `PromoteFree` with `(joinedAt, uid)` order, the status hook (with in-memory
-  convergence of unfinished transitions), archived-space refusals, creation
-  committing R-D and R-W with the space, and the bounded `work` cleanup
-  participant with its `WorkSpaceCleanup` task and tombstone recovery;
-- the billable gate as a core `WriteGate`, with the classification table, the
-  mutation-ID audit, replay results, the monthly counters, in-memory actor
-  convergence, and the `pendingSync` freshness rule;
-- the limits file.
+- **The admission policy:** the counted set computed from the briefs and R-C
+  `soloSpaceIDs`; setup transitions; the active space; R-W; R-D with its
+  Free-member index; the status hook; archived-space refusals; creation
+  committing R-D, R-W and R-C with the space; the bounded `work` cleanup
+  participant (core's deferred outcome) with `WorkSpaceCleanup` and tombstone
+  recovery.
+- **The billable gate** as a core `WriteGate`: the classification table, the
+  mutation-ID audit, replay results, the monthly counters, the in-memory
+  actor correction (plan and status), and typed refusals with HTTP status.
 
-Every AC runs on the Firestore emulator.
+**Protocols specified here, reviewed as code:**
+
+- **Read-before-write.** Every policy and gate call reads by ID in its
+  prepare phase (two `GetMulti` calls in the gate: R-C, R-D, R-W, R-G, R-F;
+  then E, and for a Free actor the user record and space records), and
+  writes only in apply.
+- **Status correction.** Where a space record's `status` differs from a
+  brief, decide on the corrected view; a refusal writes nothing; an allowed
+  grant persists the correction; the gate never persists it.
+- **Free-member index.** Every change to a member's `counted` or `basis`
+  sets or deletes its `freeMembers` entry in the same R-D write; the first
+  nine are sorted in memory by `(joinedAt, uid)`.
+
+**Tests** (Firestore emulator): every AC above, plus a property test that the
+index equals an R-W query after random grant, removal, lapse, archive and
+restore sequences.
 
 ### Task 7: Wire the policy and gate; classify every write route
 
@@ -208,12 +234,14 @@ Every AC runs on the Firestore emulator.
     `listitem_reorder.go` and `item_date_task.go`; scrumus `reorder_task.go`
     and `get_scrum.go`; retrospectus `add_retro_item.go`,
     `delete_retro_item.go`, `move_retro_item.go` and `fix_counts.go`.
-- Register bounded `SpaceDataCleanupParticipant`s for listus and meetingus.
-  Each writes a tombstone in the delete transaction, runs no query in it, and
-  leaves the content to a delayed unnamed task. Today they have none, so
+- Register `SpaceDataCleanupParticipant`s for listus and meetingus, using
+  core's deferred outcome: a tombstone in the delete transaction, no query in
+  it, and a delayed unnamed task for the content. Today they have none, so
   `DeleteSpace` refuses every Sneat Work space.
-- The host startup checks: the policy and the gate are both registered, and
-  the configured mode matches the Firebase project and the Stripe keys.
+- The host startup checks: the policy and the gate are both registered; the
+  Work mode matches the Firebase project and a Stripe key of that mode
+  exists; Sneat Work's G7 `Config.Stripe(live)` returns a client only for
+  that mode, and its hooks drop other-mode starts and facts.
 - Add the guard test that calls every classified billable route with a
   refusing gate and asserts zero writes.
 - Wire the policy and gate through sneat-go (wire only).
@@ -222,39 +250,59 @@ Every AC runs on the Firestore emulator.
 ### Task 8: Cutover backfill of existing Work spaces
 
 **Id:** task-8
-**Verifies:** sneat-work-plans#ac:maintenance-refuses-work-writes, sneat-work-plans#ac:cutover-user-across-two-trees, sneat-work-plans#ac:cutover-leaves-club-untouched
+**Verifies:** sneat-work-plans#ac:maintenance-refuses-work-writes, sneat-work-plans#ac:cutover-user-across-two-trees, sneat-work-plans#ac:cutover-leaves-club-untouched, sneat-work-plans#ac:checkout-off-until-cutover
 **Depends-On:** 5, 7, 9, 12
 **Status:** planning
 
-1. List the candidates for founder review.
-2. Rehearse the whole window on a production snapshot in the emulator, for
-   legacy Work and non-Work spaces.
-3. Deploy the policy and the gate. This needs Pro checkout (task 9) and the
-   upgrade sheet (task 12).
-4. Run the window (feature REQ cutover): set `work.maintenance`, run the
-   global pass, verify until clean, then clear the flag.
+The exact window (feature REQ cutover states its invariants):
+
+1. List the candidate trees; the founder approves them.
+2. Rehearse the whole window on a production snapshot in the emulator.
+3. Deploy the policy, the gate and the upgrade sheet, with LIVE Pro checkout
+   off.
+4. Set `work.maintenance` naming the approved roots; wait until no instance
+   with the old configuration serves traffic.
+5. Global pass, idempotent: mark the approved spaces and set `inheritUpward`
+   on roots; propagate existing memberships upward through core's standard
+   path; per user, write R-C (`entitlementSpaceID`, `soloSpaceIDs`, the active
+   space, `sync.rev` 0); per membership, R-W (`joinedAt` from the member
+   contact's `createdAt`, else the space's; ties by `uid`; `basis` from E);
+   per space, R-D. Delete every R-W whose user is no longer a member, and
+   recompute that user's R-C.
+6. Verify: a read-only pass recomputes every derived record and compares;
+   rerun step 5 until clean.
+7. Turn LIVE Pro checkout on, then clear `work.maintenance`.
 
 ### Task 9: Personal Pro product and lifecycle
 
 **Id:** task-9
-**Verifies:** sneat-work-plans#ac:pro-across-organisations, sneat-work-plans#ac:pro-checkout-prices, sneat-work-plans#ac:period-change-at-renewal, sneat-work-plans#ac:cancel-keeps-pro-until-period-end, sneat-work-plans#ac:undo-cancel, sneat-work-plans#ac:failed-payment-grace, sneat-work-plans#ac:refund-binds-to-period, sneat-work-plans#ac:stale-fact-for-old-subscription, sneat-work-plans#ac:fact-replay-no-double-effect, sneat-work-plans#ac:test-live-isolated, sneat-work-plans#ac:grant-races-lapse, sneat-work-plans#ac:plan-sync-idempotent, sneat-work-plans#ac:lapse-takes-join-order-place, sneat-work-plans#ac:concurrent-first-actions-after-downgrade, sneat-work-plans#ac:stalled-sync-bounded, sneat-work-plans#ac:partial-refunds-reach-full, sneat-work-plans#ac:pro-null-until-holds, sneat-work-plans#ac:partial-sync-not-complete, sneat-work-plans#ac:pending-marker-cleared-on-leave, sneat-work-plans#ac:two-checkouts-one-subscription, sneat-work-plans#ac:abandoned-checkout-keeps-pro, sneat-work-plans#ac:replacement-ordered-by-generation
+**Verifies:** sneat-work-plans#ac:pro-across-organisations, sneat-work-plans#ac:pro-checkout-prices, sneat-work-plans#ac:period-change-at-renewal, sneat-work-plans#ac:cancel-keeps-pro-until-period-end, sneat-work-plans#ac:undo-cancel, sneat-work-plans#ac:failed-payment-grace, sneat-work-plans#ac:refund-binds-to-period, sneat-work-plans#ac:stale-fact-for-old-subscription, sneat-work-plans#ac:fact-replay-no-double-effect, sneat-work-plans#ac:test-live-isolated, sneat-work-plans#ac:grant-races-lapse, sneat-work-plans#ac:plan-sync-idempotent, sneat-work-plans#ac:lapse-takes-join-order-place, sneat-work-plans#ac:concurrent-first-actions-after-downgrade, sneat-work-plans#ac:stalled-sync-bounded, sneat-work-plans#ac:partial-refunds-reach-full, sneat-work-plans#ac:pro-null-until-holds
 **Depends-On:** 6, 10, 17, 18, 19, 20, 21
 **Status:** planning
 
-- The Pro start endpoint: one start per person (`pendingStartRef` on R-A,
-  reused for 24 hours), and `already_pro` routing to the period change.
-- The G7 hooks writing R-A and R-C. A non-holding subscription never
-  replaces a holding one, and replacements are ordered by generation.
-- The `pendingSync` markers on R-D, written in the Facts transaction.
-- `WorkPlanSync`: idempotent, convergent and batched, with a keyset cursor
-  (`sync.afterSpaceID`), `syncedRev` set only after the final batch,
-  self-healing re-enqueue, and the queue's oldest-task alert, with a test of
-  the alert's configuration.
-- `pro` written only while Pro holds; `activeSpaceID` reset on a lapse.
-- No refund state in Sneat Work: reversal outcomes arrive as subscription
-  facts (task 20).
-- Cancel and Uncancel.
-- Stripe TEST runs for every lifecycle AC.
+- **Pro on Paymentus.** Sneat Work's G7 product `swork_pro` with
+  `EntitlementSpace` = the Personal Space; the upgrade sheet calls Paymentus's
+  start (`subscription-entitlements` REQ checkout) and reads E. Sneat Work
+  stores no subscription state.
+- **The entitlement-changed hook:** raises R-C `sync.rev`, resets
+  `activeSpaceID` on a lapse, and enqueues `WorkPlanSync`.
+- **`WorkPlanSync` protocol** (feature REQ concurrency-and-convergence states
+  the invariants):
+  - walks the user's counted spaces in `spaceID` order with a keyset cursor
+    on R-C, at most 200 spaces per transaction, correcting R-W, R-D and the
+    Free-member index;
+  - guards: a task whose `sync.rev` is above the stored one retries until it
+    is 5 minutes old (past the 270-second transaction limit), never finishing
+    early; a lower one stops; a cursor behind the stored one retries, one
+    ahead of it stops; `syncedRev` at or above the task's rev stops;
+  - `syncedRev` is set only by the final batch; self-healing replacements
+    carry no cursor and resume from the stored one;
+  - the queue retries without limit; an alert on oldest-task age above
+    10 minutes, with a test of its configuration.
+- **Cancel and Uncancel** through G7.
+- **Tests:** Stripe TEST for every lifecycle AC; emulator tests for the sync:
+  a batch interrupted after the first commit, a duplicate delivery after the
+  cursor moved, and a newer plan arriving mid-walk.
 
 ### Task 10: Paymentus catalogue rows
 
@@ -383,39 +431,70 @@ the sequence metadata.
 ### Task 20: Paymentus prerequisite: reversal outcomes
 
 **Id:** task-20
-**Verifies:** sneat-work-plans#ac:refund-binds-to-period
-**Depends-On:** —
+**Verifies:** sneat-work-plans#ac:refund-binds-to-period, sneat-work-plans#ac:partial-refunds-reach-full
+**Depends-On:** 21
 **Status:** planning
 
-- **A settled-only sum per payment.** Succeeded refunds, plus lost
-  disputes, plus out-of-band refunds. `moneymodule` today counts open-dispute
-  withdrawals and pending refunds as money out (`dispute.go` `Withdrawn`,
-  `target.go` `countsOut`). Add a lost-dispute amount to `DisputeFacts`, and
-  keep the existing sum for its current uses.
-- **Resolve the payment** to its invoice and subscription (PaymentIntent →
-  invoice payments → subscription).
-- **Cancel at once**, through an idempotent G7 task, only when the reversed
-  invoice is the subscription's latest invoice and the settled sum reaches
-  the captured amount. Anything less changes nothing. The product sees an
-  `ended` fact.
-- The product stores no refund or dispute state.
+Build paymentus `subscription-entitlements` REQ reversal-outcomes:
 
-### Task 21: Paymentus prerequisite: one subscription per person, ordered generations
+- a settled-only reversal sum per payment, with a lost-dispute amount in
+  `DisputeFacts` (today `moneymodule/dispute.go` `Withdrawn` and `target.go`
+  `countsOut` count open disputes and pending refunds);
+- the payment resolved to its invoice and subscription;
+- a cancel task bound to the subscription and the reversed invoice, which
+  re-reads the subscription when it runs and does nothing unless that invoice
+  is still the latest.
+
+Tests: Stripe TEST, including a renewal between the task's creation and its
+execution.
+
+### Task 21: Paymentus prerequisite: the generic entitlement record
 
 **Id:** task-21
-**Verifies:** sneat-work-plans#ac:two-checkouts-one-subscription, sneat-work-plans#ac:replacement-ordered-by-generation
-**Depends-On:** —
+**Verifies:** sneat-work-plans#ac:stale-fact-for-old-subscription, sneat-work-plans#ac:pro-null-until-holds, sneat-work-plans#ac:fact-replay-no-double-effect
+**Depends-On:** 1
 **Status:** planning
 
-- **One billable subscription.** G7 refuses a second start for the same
-  person and product while one is pending or billable. Today it deduplicates
-  only per `Start.Ref` (`stripesubs/start.go` `FindSubscription`).
-- **Generation.** G7 delivers each subscription's generation (its creation
-  order for that person and product) on every fact. Today the snapshot has no
-  creation time (`stripeplumbing/g7_subscriptions.go` `Subscription`).
-- **Per-subscription observation guard.** The stale-snapshot guard compares a
-  snapshot only with its own subscription's last observation. Today it
-  compares with the product record's (`stripesubs/facts.go` `loadFact`).
+Build paymentus `subscription-entitlements` (R32):
+
+- the record `spaces/{entitlementSpaceID}/ext/paymentus/entitlements/{product}`,
+  written once per fact, idempotent, with no mode field;
+- subscription generations delivered by G7 and a per-subscription observation
+  guard (today `stripesubs/facts.go` `loadFact` compares the product record);
+- the start: one checkout at a time, reuse of an open card page, cancel and
+  restart from `incomplete`, `pending` cleared on Ready, Refused or a terminal
+  fact, and one billable subscription per entitlement space and product;
+- the 3DS path through `HostedInvoiceURL` for `actionInvoiceID`;
+- the entitlement-changed hook for products.
+
+Sneat App adopts the same record in place of its R1; DataTug migrates later.
+Tests: the feature's ACs, in the emulator and Stripe TEST.
+
+### Task 22: Core prerequisite: brief-fanout-batched
+
+**Id:** task-22
+**Verifies:** sneat-work-plans#ac:archive-join-restore
+**Depends-On:** 1
+**Status:** planning
+
+Core REQ brief-status-sync and REQ status-hook (R36). Specified here,
+reviewed as code:
+
+- any change to a space's brief fields commits on the space with a raised
+  `briefRev` and enqueues the first task before its commit; archive and
+  restore commit only the space and the parent's counters, after reading
+  everything first;
+- a task chain per space and revision updates member briefs and runs the
+  policy's status hook, in batches bounded by 450 writes and about 4 MiB,
+  halving on a size or deadline failure;
+- guards: a task acts only once the space shows its revision (retrying until
+  5 minutes old, never finishing early); a newer revision stops it; a cursor
+  ahead of the task's means the batch already committed, and it stops;
+- this fixes `UpdateSpaceTitle` above 500 members.
+
+Tests (emulator): 1,200 members; a batch interrupted after its commit and
+redelivered; a superseding revision mid-chain; a follower run before the
+transition's commit is visible.
 
 ## Open Questions
 
@@ -423,7 +502,6 @@ Phase 1 is blocked by:
 
 - the founder's storage approval (task 1);
 - feature OQ-1 (the marker);
-- feature OQ-9 (the backend's home);
 - core OQ-5 (archive_contact removes membership).
 
 The other feature OQs have recommendations that tasks follow unless the founder
