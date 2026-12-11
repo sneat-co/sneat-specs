@@ -379,6 +379,23 @@ month, a UTC month (R48) (PROPOSED, OQ-13). A settings change records
 `activeSpaceChangedMonth`; an automatic selection does not. Pro users ignore the
 active space.
 
+**The settings route** (backend, in one transaction) reads the user record,
+R-C, E (skipped when `entitlementSpaceID` is `""`), the space records of the
+user's other candidate or archived work-space briefs (the status correction,
+REQ billable-gate), and the target T's R-D. Then, in order:
+
+- T equal to the current valid `activeSpaceID`, or a user whose E holds, is a
+  no-op: nothing is written and the monthly change is not used.
+- T is refused, writing nothing, with `space_archived` if T is archived,
+  `pro_required` if T is not one of the user's counted memberships, and
+  `free_member_cap` if the user is not in T's first nine. A refused target
+  does not use the monthly change.
+- A second change in the same UTC month is refused with
+  `active_space_change_used` (403), naming the month the next change is
+  allowed.
+- Otherwise it writes R-C once: `activeSpaceID = T` and
+  `activeSpaceChangedMonth` = the current UTC month.
+
 #### REQ: invitations-never-blocked
 
 Creating, sending and receiving an invitation is never refused, delayed or
@@ -556,11 +573,18 @@ the period-change offer (REQ lifecycle-period-change). E's
 `actionInvoiceID` and `lastCheckout` reach the client while the first payment
 is unfinished, so the sheet never depends on Pro holding.
 
-**Work's projection.** Paymentus calls Sneat Work's entitlement-changed hook,
-in the transaction that writes E, with the entitlement space ID, the product
-ID, and E before and after (paymentus REQ change-hook). The payer is
+**Work's projection.** Paymentus calls Sneat Work's entitlement-changed hook
+in every transaction that creates or changes E (a checkout start, `Ready`,
+`Refused`, expiry, a Fact, a reversal, and the support command's generation
+allocation), with the entitlement space ID, the product ID, and E before and
+after (paymentus REQ change-hook). The payer is
 `after.plan.payerUserID`, else `after.pending.payerUserID`, else
-`before.pending.payerUserID`, else `before.plan.payerUserID`. Only this hook sets `entitlementSpaceID`. It
+`before.pending.payerUserID`, else `before.plan.payerUserID`. With no payer
+(the support command's allocation before its first Fact), the hook returns no
+updates; that subscription's first Fact carries the payer. When `before`
+exists and neither the payer nor whether E holds has changed, the hook
+returns no updates without reading R-C: the transaction that first gave E
+this payer already set it. Only this hook sets `entitlementSpaceID`. It
 upserts the payer's plan record (R-C): it sets `entitlementSpaceID` to the entitlement
 space, so a user who bought Pro before joining any work space, or who had no
 Personal Space when R-C was created, is found. When whether E holds changes,
@@ -712,7 +736,9 @@ skipping its lazy write, when the space is archived or in maintenance.
 guarded writes from step 2 in the named trees.
 
 **Reads.** Steps 1 to 3 below are checked first, on the space the runner has
-already loaded, so a refused request there costs no gate read. The runner
+already loaded, so a refused request there costs no gate read. A billable
+request without a mutation ID is then refused with 400, also before any gate
+read. The runner
 has read the space, including its `status` and `ancestorSpaceIDs`. Each later read depends on the one before, so the gate
 reads in up to four rounds, all in `PrepareWrite`, before any write:
 
@@ -769,7 +795,8 @@ write-gate-port): missing mutation ID 400;
 `write_gate_unavailable` 503.
 
 **On a replay** (the worker reports that every item it would create already
-exists, core REQ write-gate-port), `ApplyWrite` is skipped: no `activeMonths`
+exists, that the item it would delete is already absent, or that its update
+changes no persisted value, core REQ write-gate-port), `ApplyWrite` is skipped: no `activeMonths`
 change, no audit row, no selection or correction write. A December action
 whose response was lost and that is retried on 1 January therefore does not
 make January active.
@@ -1597,9 +1624,10 @@ apart from document writes.
 | Billable action, Pro actor | **+4**: R-C, R-D, R-W, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **0**; **+1** (R-D `activeMonths`) on S's first action of the month. **+2** on an actor correction (R-W, R-D). **1** Pub/Sub publish (a BigQuery row) per attempt, before the commit; on failover, **+1** direct BigQuery write | 0 |
 | Billable action, Free actor | **+5**: as Pro, plus the user record; **+k** space records (status correction), typically 1 to 2, one per other candidate or archived work-space brief; 4 read rounds. **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or retried | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
-| Pro fact (Paymentus) | Paymentus: E and its own; the hook: R-C (**+1**) | Paymentus: E; the hook: R-C (**+1**) | 1 `WorkPlanSync` |
+| Any E write (Paymentus: checkout start, `Ready`, `Refused`, expiry, Fact, reversal) | Paymentus: E and its own; the hook: R-C (**+1**) when E is new, the payer changes, or whether E holds changes; otherwise **0** | Paymentus: E; the hook: R-C (**+1**) when it reads it (the first checkout start sets `entitlementSpaceID`) | 1 `WorkPlanSync` when whether E holds changes |
+| Change the active space (settings) | **+3 to 4**: the user record, R-C, E (when set), T's R-D; **+k** space records (status correction) | **1** (R-C); 0 on a no-op or refusal | 0 |
 | `WorkPlanSync` batch of 200 spaces | **403**: R-C, the user, E, and the R-W and R-D of each of 200 work-space briefs | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
-| Archive or restore (core fan-out) | per member: R-C, E, the member's R-W in S and in each of S's ancestors (the skip check), and the R-D of each space whose counted state changes | per member: R-W and R-D of each changed space; R-C when the active space changes | core's chain |
+| Archive or restore (core fan-out) | per member: R-C, E, the member's R-W in S and in each of S's ancestors (the skip check); per batch, once: the R-D of each space whose counted state changes for any member | per member: R-W of each changed space; R-C when the active space changes; per batch, once: the R-D of each changed space (all members' deltas merged) | core's chain |
 | Delete the last member's space | R-D, R-W and the member's R-C | 3 (R-W and R-D deleted; R-C without S in `soloSpaceIDs` or `activeSpaceID`) | 0 |
 | Cutover pass (about 30 spaces, a few hundred users) | per space: its members' user records and contacts, and E per user; the verify pass reads the same again, per run | per space: marker, R-D, one R-W per member; per user: R-C | 0 |
 
@@ -1940,6 +1968,11 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **When** the client retries m2 at 2027-01-01T00:00:05Z
 **Then** the worker reports a replay; `activeMonths` does not gain "2027-01" and no January row is written; whereas a December attempt of m3 that failed to commit, retried in January, is applied, adds "2027-01" and writes a January row
 
+**Scenario:** a committed December delete retried in January
+**Given** Ana's `delete_listitem` with m4 committed at 2026-12-31T23:59:50Z, its response was lost, and Backend has no January action
+**When** the client retries m4 at 2027-01-01T00:00:05Z
+**Then** the worker finds the item absent and reports a replay; nothing is written, `activeMonths` does not gain "2027-01", and no audit row is written
+
 ### AC: conflicting-mutation-id
 
 **Requirements:** sneat-work-plans#req:monthly-activity
@@ -2278,6 +2311,24 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Given** Backend has 9 Free members, the ninth is Ivo, and Hal joins with the same `joinedAt` as Ivo and a lower `uid`
 **When** Hal and Ivo each post
 **Then** Hal is in the first nine and Ivo is refused with `free_member_cap`, by the `(joinedAt, uid)` order
+
+### AC: archive-child-exact-counts
+
+**Requirements:** sneat-work-plans#req:archive-and-restore, sneat-work-plans#req:concurrency-and-convergence
+
+**Scenario:** a multi-member child archived and restored in one batch
+**Given** Backend, under Engineering, has Free members Ana, Ben, Chloe, Dan and Eve, who are Engineering's only members (by upward membership) and have no other team; Backend's R-D has `counts.free` 5 and Engineering's has 0; all five fit in one fan-out batch
+**When** Backend is archived, the fan-out finishes, and Backend is restored
+**Then** after the archive Backend's R-D has `counts.free` 0 and no `freeMembers`, and Engineering's has `counts.free` 5 with exactly the five `freeMembers`, each R-D written once in the batch; after the restore both R-D records are exactly as before the archive
+
+### AC: active-space-settings-change
+
+**Requirements:** sneat-work-plans#req:active-space
+
+**Scenario:** changing the active team in settings
+**Given** Ana (Free) has counted [TeamA, TeamB], TeamA active, is 10th in TeamC's join order, and has not changed her active space this UTC month
+**When** she picks TeamA, then the archived TeamD, then TeamC, then TeamB, then TeamA again
+**Then** TeamA is a no-op; TeamD is refused with `space_archived` and TeamC with `free_member_cap`, none of which uses her change; TeamB becomes active and R-C records the current UTC month; and the last change is refused with `active_space_change_used`, naming the next month
 
 ### AC: restored-child-shadows-parent-at-once
 

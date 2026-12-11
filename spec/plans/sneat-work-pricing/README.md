@@ -142,12 +142,20 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 - restore refused under an archived parent; the status fan-out is task 22;
 - an `ApplyWrite` error (including a timed-out external publish) aborts the
   transaction and returns its typed status; a worker's `Replayed` outcome
-  skips `ApplyWrite` (core AC replay-skips-apply);
+  skips `ApplyWrite` (core AC replay-skips-apply), and
+  `dal4spaceus.DeleteSpaceItem` returns `Replayed`, writing nothing (module
+  briefs included), when the item is already absent (core AC
+  replayed-delete-skips-apply);
+- nested guarded runners in one transaction run the gate once, at the
+  outermost runner, which marks the transaction context (core AC
+  nested-runners-gate-once);
 - the maintenance pass for the product's cutover job, scoped to the named
   roots (core AC cutover-job-passes-maintenance);
 - the deferred cleanup outcome;
 - `SwitchTeam` preparing removal and grant against one in-memory view,
-  leaving the old tree's ancestors that the user no longer needs (core AC
+  created before the first `Removed` with the whole leaving set already
+  removed, each `Removed` applied to the view before the next, leaving the
+  old tree's ancestors that the user no longer needs (core AC
   switch-leaves-old-ancestors);
 - a grant and its propagated grants prepared through one transaction view,
   child first, with merged writes and no brief-status writes (core AC
@@ -219,7 +227,7 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 ### Task 6: Sneat Work backend: policy, gate, activity and limits
 
 **Id:** task-6
-**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:activity-commits-with-action, sneat-work-plans#ac:sub-team-replaces-parent
+**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:activity-commits-with-action, sneat-work-plans#ac:sub-team-replaces-parent, sneat-work-plans#ac:active-space-settings-change, sneat-work-plans#ac:archive-child-exact-counts
 **Depends-On:** 2, 3, 4, 22
 **Status:** planning
 
@@ -238,7 +246,8 @@ In `sneat-work/backend` (R29), build:
 
 - **Read-before-write.** Every policy and gate call reads by ID in its
   prepare phase, and writes only in apply. The gate reads in dependency
-  order (feature REQ billable-gate): R-C, R-D and R-W; then E, skipped when
+  order (feature REQ billable-gate), after steps 1 to 3 and the mutation-ID
+  check: R-C, R-D and R-W; then E, skipped when
   `entitlementSpaceID` is empty; then, for a Free actor, the user record;
   then the space records its briefs name. Tests measure the Pro path, the
   Free path, and the empty-pointer path separately.
@@ -267,7 +276,15 @@ In `sneat-work/backend` (R29), build:
   user for whom a space becomes counted again.
 - **The active-space setting.** A settings route that changes a Free user's
   active space at most once per UTC month (feature REQ active-space), with
-  its UI in task 12.
+  its UI in task 12: it reads the user, R-C, E, the status-correction space
+  records and the target's R-D; the current space and a Pro user are no-ops;
+  an archived, uncounted or capped target is refused without using the
+  month's change; a second change in the month is refused with
+  `active_space_change_used`.
+- **The status hook in a batch.** Core calls `StatusChanged` for each member
+  of a fan-out batch through one shared view; the policy reads R-D through
+  it, so each member's delta builds on the previous one, and core merges the
+  R-D updates into one write per space per batch.
 - **Free-member index.** Every change to a member's `counted` or `basis`
   sets or deletes its `freeMembers` entry in the same R-D write; the first
   nine are sorted in memory by `(joinedAt, uid)`.
@@ -296,7 +313,11 @@ restore sequences.
   `dal4spaceus.GenerateNewSpaceModuleItemKey`, and the same function in
   TypeScript for the app, shipped before the cutover. Each worker returns
   `Replayed` with the existing IDs when every item it would create already
-  exists, or when its update changes no persisted value. A client-sent ID
+  exists, when the item it would delete is already absent (every delete
+  route: `delete_list`, `delete_listitem`, `delete_task`,
+  `delete_retro_item`; test: a December delete retried in January writes
+  nothing, feature AC lost-response-retry), or when its update changes no
+  persisted value. A client-sent ID
   must equal the derived one (else 400 `item_id_not_derived`); an existing
   item at it is a replay even after another user's edit (test: Ana's
   retried create after Ben's edit keeps one item and Ben's title). Found today (all random
@@ -407,12 +428,18 @@ The exact window (feature REQ cutover states its invariants):
   `EntitlementSpace` = the Personal Space; the upgrade sheet calls Paymentus's
   start (`space-products` REQ checkout) and reads E. Sneat Work
   stores no subscription state.
-- **The entitlement-changed hook:** upserts the payer's R-C with
+- **The entitlement-changed hook:** called in every transaction that
+  creates or changes E (start, `Ready`, `Refused`, expiry, Fact, reversal,
+  support allocation); returns no updates when no payer is resolvable, and,
+  when `before` exists and neither the payer nor holds changed, without
+  reading R-C; otherwise upserts the payer's R-C with
   `entitlementSpaceID` (paymentus `space-products` REQ change-hook now passes
   the entitlement space and product IDs); only when whether E holds changes,
   raises `sync.rev`, resets `activeSpaceID` on a lapse, and enqueues
   `WorkPlanSync`. Tests: Pro bought before joining any work space (feature
-  AC shared-list-non-member), and a renewal that enqueues nothing.
+  AC shared-list-non-member); a renewal that reads and enqueues nothing; a
+  first checkout start that sets `entitlementSpaceID`; a support allocation
+  on a new E that writes nothing.
 - **`WorkPlanSync` protocol** (feature REQ concurrency-and-convergence states
   the invariants):
   - walks every work-space brief of the user in `spaceID` order with a
@@ -618,7 +645,9 @@ Build paymentus `space-products` (R32):
   session and ref (tests: expiry and a second start before the first fact;
   a session completed before its deadline with `Ready` delayed past it);
 - the 3DS path through `HostedInvoiceURL` for `actionInvoiceID`;
-- the entitlement-changed hook for products.
+- the entitlement-changed hook for products, called in every transaction
+  that creates or changes E, the support command's allocation included
+  (paymentus AC change-hook-on-every-write).
 
 Sneat App adopts the same record in place of its R1; DataTug migrates later.
 Tests: the feature's ACs, in the emulator and Stripe TEST.
@@ -640,6 +669,10 @@ reviewed as code:
 - a task chain per space and revision updates member briefs and runs the
   policy's status hook, in batches bounded by 450 writes and about 4 MiB,
   halving on a size or deadline failure;
+- each batch reads every member first, then calls `StatusChanged` for each
+  member through one shared transaction view, and merges updates to the same
+  document into one write (core AC archive-batch-shares-one-view); a
+  title-only change calls no hook (core AC rename-calls-no-status-hook);
 - guards: a task acts only once the space shows its revision (retrying until
   5 minutes old, never finishing early); a newer revision stops it; a cursor
   ahead of the task's means the batch already committed, and it stops;
