@@ -218,7 +218,7 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 ### Task 6: Sneat Work backend: policy, gate, activity and limits
 
 **Id:** task-6
-**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:archived-space-refuses, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:solo-team-delete, sneat-work-plans#ac:activity-commits-with-action
+**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:activity-commits-with-action
 **Depends-On:** 2, 3, 4, 22
 **Status:** planning
 
@@ -269,8 +269,8 @@ restore sequences.
 ### Task 7: Wire the policy and gate; classify every write route
 
 **Id:** task-7
-**Verifies:** sneat-work-plans#ac:lost-response-retry, sneat-work-plans#ac:conflicting-mutation-id, sneat-work-plans#ac:unclassified-route-refused, sneat-work-plans#ac:host-mode-mismatch-refused, sneat-work-plans#ac:reorder-refused-keeps-order, sneat-work-plans#ac:shared-list-non-member, sneat-work-plans#ac:non-work-space-not-counted, sneat-work-plans#ac:admin-actions-unbillable
-**Depends-On:** 6
+**Verifies:** sneat-work-plans#ac:lost-response-retry, sneat-work-plans#ac:conflicting-mutation-id, sneat-work-plans#ac:unclassified-route-refused, sneat-work-plans#ac:host-mode-mismatch-refused, sneat-work-plans#ac:reorder-refused-keeps-order, sneat-work-plans#ac:shared-list-non-member, sneat-work-plans#ac:non-work-space-not-counted, sneat-work-plans#ac:admin-actions-unbillable, sneat-work-plans#ac:archived-space-refuses, sneat-work-plans#ac:solo-team-delete
+**Depends-On:** 6, 9
 **Status:** planning
 
 - Register meetingus and listus classifications, and every other module write
@@ -315,7 +315,8 @@ restore sequences.
     state as an absolute value, keyed by the actor (set or unset the actor's
     ID in the voters, never a blind `+1`), so a retry changes nothing.
   - list template apply: already idempotent through its receipt
-    (`list_template_apply.go:128`); unchanged.
+    (`list_template_apply.go:128`); it now returns `Replayed`, with the
+    receipt's item IDs, when the receipt exists.
 - Any other billable operation that is not naturally idempotent (a toggle or
   an increment) gets the same treatment; the route-classification guard test
   lists them.
@@ -366,8 +367,11 @@ The exact window (feature REQ cutover states its invariants):
    because the recompute below writes every Work record after propagation.
    The rehearsal (step 2) runs the real Work policy, with R-D initially
    absent, a genuinely missing ancestor membership, and a user's grant to
-   the same ancestor that is still refused; per user, write R-C (`entitlementSpaceID`, `soloSpaceIDs`, the active
-   space, `sync.rev` 0); per membership, R-W (`joinedAt` from the member
+   the same ancestor that is still refused; per user, write R-C
+   (`entitlementSpaceID` only where E exists, else `""`; `soloSpaceIDs`; the
+   active space, for a Free user with several counted memberships the
+   earliest `(joinedAt, spaceID)`; `sync.rev` 0); keep any existing R-D
+   `activeMonths` on a rerun; per membership, R-W (`joinedAt` from the member
    contact's `createdAt`, else the space's; ties by `uid`; `basis` from E);
    per space, R-D. Delete every R-W whose user is no longer a member, and
    recompute that user's R-C.
@@ -399,8 +403,11 @@ The exact window (feature REQ cutover states its invariants):
     Free-member index;
   - guards: a task whose `sync.rev` is above the stored one retries until it
     is 5 minutes old (past the 270-second transaction limit), never finishing
-    early; a lower one stops; a cursor behind the stored one retries, one
-    ahead of it stops; `syncedRev` at or above the task's rev stops;
+    early; a lower one stops; a task whose cursor is behind the stored one
+    stops (its batch already committed), and one whose cursor is ahead of
+    it retries until 5 minutes old (the previous batch's commit is not yet
+    visible); `syncedRev` at or above the task's rev stops; raising
+    `sync.rev` resets the stored cursor to the start;
   - `syncedRev` is set only by the final batch; self-healing replacements
     carry no cursor and resume from the stored one;
   - the queue retries without limit; an alert on oldest-task age above
@@ -438,7 +445,7 @@ limits file, and add the CI test that fails on drift.
 
 **Id:** task-12
 **Verifies:** sneat-work-plans#ac:switch-team, sneat-work-plans#ac:switch-team-rolls-back, sneat-work-plans#ac:upgrade-resumes-acceptance, sneat-work-plans#ac:upgrade-resumes-draft, sneat-work-plans#ac:abandoned-upgrade-keeps-invitation, sneat-work-plans#ac:sheet-not-repeated, sneat-work-plans#ac:home-page-one-read, sneat-work-plans#ac:home-page-one-read-pro
-**Depends-On:** 7, 9
+**Depends-On:** 5, 7, 9, 23
 **Status:** planning
 
 - The refusal sheet, with switch through `SwitchTeam`.
@@ -553,7 +560,10 @@ Build paymentus `space-products` REQ reversal-outcomes:
 - the payment resolved to its invoice and subscription;
 - a cancel task bound to the subscription and the reversed invoice, which
   re-reads the subscription when it runs and does nothing unless that invoice
-  is still the latest.
+  is still the latest;
+- a single-mode product's `moneymodule` wiring (`StripeClients`,
+  `DisputeLister`, the cancel task) holds only its mode's client and drops
+  other-mode payments, refunds and disputes (paymentus REQ mode).
 
 Tests: Stripe TEST, including a renewal between the task's creation and its
 execution.
@@ -572,8 +582,15 @@ Build paymentus `space-products` (R32):
 - subscription generations delivered by G7 and a per-subscription observation
   guard (today `stripesubs/facts.go` `loadFact` compares the product record);
 - the start: one checkout at a time, reuse of an open card page, cancel and
-  restart from `incomplete`, `pending` cleared on Ready, Refused or a terminal
-  fact, and one billable subscription per entitlement space and product;
+  restart from `incomplete`, `pending` kept through Ready (its `sessionID`
+  cleared) and cleared on Refused, the first fact for its ref, or expiry, and
+  one billable subscription per entitlement space and product;
+- `EntitlementSpace` carried on `SaveCardRequest` and the setup session's
+  metadata, for products whose entitlement space differs from the buyer's
+  space (Sneat App);
+- the subscription generation from the checkout `ref` in the subscription's
+  metadata, with `(created, ID)` only for subscriptions made outside a
+  checkout;
 - the 3DS path through `HostedInvoiceURL` for `actionInvoiceID`;
 - the entitlement-changed hook for products.
 
@@ -631,7 +648,7 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   base table (pruned), repeats removed after the filter, each candidate
   space-month confirmed against R-D `activeMonths` (1 read per candidate
   space); the report runs on or after the 2nd of M+1, only when the
-  subscription is drained to the cutoff (end of M plus 1 minute: no
+  subscription is drained to the cutoff (end of M plus 5 minutes: no
   undelivered message, or the oldest published after it) and the dead-letter
   replay subscription holds no row with `occurred_at` in M, else
   `incomplete`; a month in
@@ -654,7 +671,10 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   provisioned before forwarding is enabled, and narrow IAM
   (publish on the topic; BigQuery Data Editor on the table only), as
   `aicloud/telemetry/README.md` does;
-- alerts on `work_audit_write_failed` and on routine `work_audit_failover`.
+- alerts on `work_audit_write_failed` and on routine `work_audit_failover`;
+- the BigQuery client built at host startup on the process's token source
+  and transport, so the first failover does not spend its 1.5 seconds on
+  setup.
 
 Tests, with fakes for both sinks and an injected clock:
 

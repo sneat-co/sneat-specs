@@ -421,8 +421,9 @@ only decides and returns Work's own record updates.
     policy-required-for-marked-spaces): for them `Admit` skips these
     refusals and returns no updates, because the cutover's recompute writes
     every Work record afterwards (plan task 8).
-  - **Creation** (grant path `create`). S is new. `Admit` prepares S's R-D and
-    the creator's R-W, and they commit with the space.
+  - **Creation** (grant path `create`). S is new. `Admit` prepares S's R-D,
+    the creator's R-W and the creator's R-C (S added to `soloSpaceIDs`), and
+    they commit with the space.
   - **Reads:** the user record (read by core already) and the user's plan
     record (R-C); the entitlement E, by `entitlementSpaceID`; S's record (read
     by core, with its `ancestorSpaceIDs`), S's R-D and the user's R-W in S;
@@ -441,10 +442,11 @@ only decides and returns Work's own record updates.
     document are merged into one write.
   - **Unfinished status transitions.** Where a space record's `status` differs
     from the user's brief, `Admit` decides on the corrected view, in memory.
-    Neither a refusal nor an allowed grant persists the correction: only the
-    fan-out writes the brief's `status`, together with `StatusChanged`'s
-    updates. The grant writes the R-W and R-D of spaces whose counted state
-    its own decision changes.
+    Neither a refusal nor an allowed grant persists the brief's `status`:
+    only the fan-out writes it. An allowed grant writes the R-W and R-D of
+    every space whose **stored** `counted` or `basis` differs from the
+    post-grant corrected view, not only those its own decision changes, so
+    a later skip by `StatusChanged` can never leave a stale count behind.
   - **Writes on allow:** the plan record (`activeSpaceID`, `soloSpaceIDs`),
     the R-W (`joinedAt` = now, `counted`, `basis` from E), and S's R-D (counts
     and the Free-member index); plus the R-W and R-D of each space whose
@@ -452,15 +454,19 @@ only decides and returns Work's own record updates.
 - **`Removed`.** It reads by ID, before any write: S's R-D and the leaver's R-W
   and plan record; on shared→solo, the remaining member's user record, plan
   record, E and R-W; the R-D and R-W of every space that becomes counted
-  again, and the E of the user for whom it does (its basis). It decreases S's
+  again, and the E of the user for whom it does (its basis). On a space
+  deletion (core passes the removal path `delete_space`), `Removed` updates
+  only the member's R-C (S out of `soloSpaceIDs` and `activeSpaceID`); the
+  `work` cleanup participant deletes S's R-W and R-D. It decreases S's
   counts by the leaver's **recorded** basis. On space deletion, the `work`
   cleanup participant deletes S's R-W and R-D (REQ archive-and-restore).
 - **`StatusChanged(member)`**, in core's fan-out (core REQ status-hook).
   Archive: S stops being a candidate, and its parent may count again. Restore:
   S is a candidate again, with its basis re-derived; a Free member with more
   than one counted membership has S paused (REQ active-space). A member
-  whose R-W in S already matches the corrected state (`counted` and
-  `basis`) is skipped; the brief's `status` alone never decides the skip. It
+  is skipped only when its R-W in S **and** in each of S's ancestors in the
+  member's tree already match the corrected state (`counted` and `basis`);
+  the brief's `status` alone never decides the skip. It
   never refuses.
 
 #### REQ: concurrency-and-convergence
@@ -541,8 +547,10 @@ is unfinished, so the sheet never depends on Pro holding.
 
 **Work's projection.** Paymentus calls Sneat Work's entitlement-changed hook,
 in the transaction that writes E, with the entitlement space ID, the product
-ID, and E before and after (paymentus REQ change-hook). The hook upserts the
-payer's plan record (R-C): it sets `entitlementSpaceID` to the entitlement
+ID, and E before and after (paymentus REQ change-hook). The payer is
+`after.plan.payerUserID`, else `after.pending.payerUserID`, else
+`before.pending.payerUserID`. Only this hook sets `entitlementSpaceID`. It
+upserts the payer's plan record (R-C): it sets `entitlementSpaceID` to the entitlement
 space, so a user who bought Pro before joining any work space, or who had no
 Personal Space when R-C was created, is found. When whether E holds changes,
 it also raises `sync.rev`, resets `activeSpaceID` on a lapse (REQ
@@ -678,10 +686,19 @@ Every billable action in a work space passes the gate, inside the write's own
 transaction, server-side, with no client value deciding the outcome. All its
 reads happen in `PrepareWrite`, before any write.
 
-**Unbillable operations** (REQ gate-at-common-write-point) are allowed at
-once, before any gate read: no mutation ID is required, and the gate writes
-and publishes nothing. Steps 1 to 3 below need only the space record and are
-checked before the reads.
+**Membership operations** (grants, leaving, admin removal, contact
+archive) are governed by core's admission port, not by the gate: the gate
+allows them at once, so leaving an archived space and the cutover job's
+propagation are never refused here.
+
+**Unbillable operations** (REQ gate-at-common-write-point) pass steps 1 to 3
+below, which need only the space record, and are then allowed before any
+gate read: no mutation ID is required, and the gate writes and publishes
+nothing. A read that writes lazily (scrum `get_scrum`) serves a pure read,
+skipping its lazy write, when the space is archived or in maintenance.
+
+**The cutover job** carries core's maintenance pass, which exempts its
+guarded writes from step 2 in the named trees.
 
 **Reads.** The runner has already read the space, including its `status` and
 `ancestorSpaceIDs`. Each later read depends on the one before, so the gate
@@ -889,8 +906,10 @@ with a BigQuery subscription (`--use-table-schema`, a dead-letter topic),
 partitioned by day on `occurred_at`, clustered by `space_id` and `user_id`,
 and kept 24 months by partition expiry (R50; former OQ-21).
 
-- **Identity.** `action_id` = `base62(sha256(actorID | mutationID))`, so a
-  transaction rerun and a client retry produce the same ID. Every count
+- **Identity.** `action_id` = `base62(sha256(spaceID, actorID, operation,
+  mutationID))`, each field length-prefixed so no field can shift into the
+  next, so a transaction rerun and a client retry produce the same ID, and a
+  mutation ID reused in another space or operation never shares one. Every count
   removes repeats by `action_id`.
 - **One clock reading, in UTC (R48).** The gate reads the server clock once
   per transaction attempt. That instant is the row's `occurred_at`, and its
@@ -1003,9 +1022,10 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   not in `activeMonths` is a phantom and is not billed. Phase 2 charges the
   confirmed pairs through Paymentus metering (REQ business-usage-report).
 - **When a month's report is final.** Rows Pub/Sub accepted can still be
-  undelivered or in the dead-letter topic. A row's `occurred_at` can precede
-  its publish by up to the attempt's bound (about 3 seconds), so the
-  delivery cutoff for month M is the end of M plus 1 minute. The report for
+  undelivered or in the dead-letter topic. A row's `occurred_at` is read at
+  the start of its transaction attempt and can precede its publish by up to
+  the 270-second transaction limit plus the write bounds, so the delivery
+  cutoff for month M is the end of M plus 5 minutes. The report for
   M runs on or after the 2nd of M+1 (UTC), and only when the BigQuery
   subscription is drained up to the cutoff (it has no undelivered message,
   or its oldest undelivered message was published after the cutoff) and
@@ -1042,8 +1062,8 @@ client-generated **mutation ID**, generated once per user intent, reused on
 every retry, and refused with 400 when missing.
 
 - **Derived IDs.** Modules derive the IDs of the items they create from it,
-  `base62(sha256(actorID | mutationID | i))`, where `i` is the item's index
-  in the request, 16 base62 characters (about 95 bits) for every new item
+  `base62(sha256(actorID, mutationID, i))`, length-prefixed like
+  `action_id`, where `i` is the item's index in the request, 16 base62 characters (about 95 bits) for every new item
   and list, so two distinct intents never collide in practice. Existing items keep their IDs. The
   actor is part of the derivation, so two users can never collide.
 - **Replay.** A retried create finds its items already present, changes
@@ -1397,11 +1417,16 @@ migration. Its exact steps are plan task 8; the spec fixes these invariants:
   member contact's `createdAt`, else the space's; ties by `uid`) and each
   space's R-D. A rerun deletes any R-W whose user is no longer a member, and
   recomputes that user's plan record.
+- **Deterministic.** R-C `entitlementSpaceID` is written only where E
+  already exists (else `""`); a Free user with more than one counted
+  membership gets as active space the one with the earliest
+  `(joinedAt, spaceID)`; an existing R-D `activeMonths` is kept on a rerun.
+  So the pass and the verify agree on every run.
 - **Verified before resuming.** A read-only pass recomputes every derived
   record and compares; the window ends only on a clean comparison. Then LIVE
   checkout opens and the flag is cleared.
 
-After the cutover, creation commits R-D and the creator's R-W with the space
+After the cutover, creation commits R-D, the creator's R-W and R-C with the space
 (REQ admission-policy). A marked space without R-D is refused with
 `work_state_missing` and logged.
 
@@ -2091,7 +2116,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** creation commits the Work state
 **Given** maintenance is off; separately, a marked space whose R-D was deleted by hand
 **When** Ana creates a team Design under Acme, and someone accepts an invitation into the damaged space
-**Then** Design, its R-D and Ana's R-W commit in one transaction, and her first standup there is saved; the acceptance into the damaged space is refused with `work_state_missing`, writes nothing, and is logged
+**Then** Design, its R-D, Ana's R-W and her R-C (Design in `soloSpaceIDs`) commit in one transaction, and her first standup there is saved; the acceptance into the damaged space is refused with `work_state_missing`, writes nothing, and is logged
 
 ### AC: cutover-leaves-club-untouched
 
@@ -2125,9 +2150,9 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:setup-spaces
 
 **Scenario:** a solo ancestor gets members
-**Given** Ana created Acme and Backend under it; Chloe joined Backend, so Ana's counted is [Backend]; Ana is still Acme's only member
-**When** Dan accepts an invitation to Acme
-**Then** Dan is admitted; Ana's counted stays [Backend] and Acme is in her shadowed set; and her `SwitchTeam` from Backend to Frontend still succeeds
+**Given** Ana created Acme and Backend under it, both solo for her
+**When** Chloe accepts an invitation to Backend, which propagates her into Acme in the same transaction; later Dan accepts an invitation to Acme
+**Then** Chloe's grant removes both Backend and Acme from Ana's `soloSpaceIDs`; Ana's counted is [Backend] with Acme shadowed; after Dan joins, it stays [Backend]; and her `SwitchTeam` from Backend to Frontend still succeeds
 
 ### AC: restore-races-acceptance
 
@@ -2320,7 +2345,7 @@ scaffolded by the plan task that owns each AC.
 |---|---|---|---|
 | Free user joining their first team | first-team-free ✱ | 1 | 6 |
 | Free user attempting a second team | second-team-needs-pro ✱, invitation-never-blocked ✱, switch-team ✱, switch-team-rolls-back ✱ | 1 | 6, 12 |
-| Setup spaces (R22) | setup-spaces-free ✱, setup-space-gets-members ✱, setup-space-solo-again, setup-ancestor-not-counted ✱, solo-child-keeps-parent, solo-team-delete | 1 | 6 |
+| Setup spaces (R22) | setup-spaces-free ✱, setup-space-gets-members ✱, setup-space-solo-again, setup-ancestor-not-counted ✱, solo-child-keeps-parent, solo-team-delete | 1 | 6, 7 |
 | Organisational memberships (propagated upward, R35) | direct-parent-counts-once ✱, siblings-count-twice, parent-counts-again-on-leave ✱, active-space-only ✱, pro-posts-in-parent ✱, left-child-kept-parent ✱, solo-owner-first-standup | 1 | 6 |
 | Pro user joining multiple teams | pro-across-organisations ✱ | 1 | 9 |
 | Pro user across multiple organisations | pro-across-organisations ✱ | 1 | 9 |
@@ -2361,7 +2386,8 @@ in the plan.
   content change, including votes, reactions, moves and reorders; facilitation
   and admin are unbillable.
 - **OQ-6, a buyer with no Personal Space.** Recommendation: create it before
-  checkout, and record it in R-C `entitlementSpaceID`.
+  checkout; R-C `entitlementSpaceID` is then set by the entitlement-changed
+  hook when E is first written.
 - **OQ-10, an immediate prorated period switch.** Recommendation: not offered.
 - **OQ-12, refund terms.** Recommendation: no pro-rata refunds; refunds as the
   law requires, or by support decision. Pro is cancelled only on a settled
