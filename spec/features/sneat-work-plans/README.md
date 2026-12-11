@@ -387,8 +387,9 @@ correction, REQ billable-gate), so an archive whose fan-out has not reached
 the user is seen. The rank check runs on T's Free-member index corrected in
 memory for the user's current plan and status, as the gate's actor
 correction does, so a user whose Pro lapsed before `WorkPlanSync` reached T
-keeps their place; the gate's unconverged-rank rule applies, answering
-`work_converging` without using the month's change. Then, in order:
+keeps their place. Then, in order (the gate's unconverged-rank rule applies
+only at the first-nine check, answering `work_converging` without using the
+month's change):
 
 - T equal to the current valid `activeSpaceID`, or a user whose E holds, is a
   no-op: nothing is written and the monthly change is not used.
@@ -807,8 +808,10 @@ typically 1 to 2, more for a user who lapsed from Pro with many teams.
      a status or stored-state addition, or (b) while S's own fan-out is in
      progress (core `briefFanout` set on the loaded space record, from the
      transition's commit until the chain finishes), even for an actor the
-     chain has already converged. The action is refused with
-     `work_converging` (503, retry shortly) until the fan-out finishes. With nine members or fewer, the actor is in
+     chain has already converged. Only the first-nine step (10) uses this:
+     where the rank would decide, it answers `work_converging` (503, retry
+     shortly) until the fan-out finishes. A refusal on other grounds
+     (`pro_required`) is not delayed by it. With nine members or fewer, the actor is in
      the first nine whatever the order. A plan correction alone (a lapse)
      needs no such check: its place is the actor's own join time (R28).
 
@@ -818,10 +821,14 @@ typically 1 to 2, more for a user who lapsed from Pro with many teams.
    selection and S eligible, S is selected for this action.
 9. **Free actor, and S is not their active space** (an ancestor, a shadowed
    or paused team, or a solo space while they have a counted team): refused
-   with `pro_required`. The offer is Pro, plus Business ("coming soon" in
+   with `pro_required`. Exception: with no valid selection and S counted for
+   the actor but not eligible only because of its rank (a lapsed user who
+   is tenth in their team), the action goes on to step 10, so the refusal
+   names the cap. The offer is Pro, plus Business ("coming soon" in
    phase 1) when S is a company or an ancestor.
 10. **Free actor outside S's first nine** (REQ free-member-cap): refused with
-    `free_member_cap`.
+    `free_member_cap`; while the rank is not trusted (step 6), refused with
+    `work_converging` instead, also where the rank would allow.
 11. **Otherwise:** allow, basis `free`.
 
 **Errors are typed and carry their HTTP status** through core's port (core REQ
@@ -1661,6 +1668,10 @@ task 1); phase 2 fields are approved with plan task 16.
 - R-D `coverage` `{companyID, generation, since}` and `reported`
   `{month, generation}`.
 - R-C `coveredSpaceIDs`.
+
+**Client access** (rules, plan task 5): R-C is readable by its own user;
+E as paymentus `space-products` states; R-D and R-W deny every client read
+and write, so no teammate can see who holds Personal Pro.
 
 **Indexes and exemptions** (deployed by plan task 5):
 

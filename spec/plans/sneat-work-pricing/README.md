@@ -219,8 +219,12 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
   otherwise a member of the entitlement space, with one rules
   `get` (Sneat App, and a record holding only a failed `lastCheckout`); an
   absent E is not readable without that check; no client writes to either.
+  R-D (`spaces/{S}/ext/work`) and R-W (`spaces/{S}/ext/work/**`) deny every
+  client read and write, overriding any generic member rule on `ext`, so no
+  teammate can see who holds Personal Pro.
   Emulator tests: a pending-only checkout, a payer, a failed first checkout,
-  a non-member refused, and an absent E refused to a non-member.
+  a non-member refused, an absent E refused to a non-member, and a member's
+  direct read of R-D and R-W refused.
 - **Indexes.** `parentSpaceID` and `ancestorSpaceIDs` on spaces; the
   no Work index: every Work record is read by ID.
 - **Exemptions.** `fieldOverrides`: collection group `ext`, field path
@@ -373,7 +377,11 @@ restore sequences.
 - Register `SpaceDataCleanupParticipant`s for listus and meetingus, using
   core's deferred outcome: a tombstone in the delete transaction, no query in
   it, and a delayed unnamed task for the content. Today they have none, so
-  `DeleteSpace` refuses every Sneat Work space.
+  `DeleteSpace` refuses every Sneat Work space. `DeleteSpace` asks every
+  host-declared and required extension, not only the space's modules, so
+  the Sneat Work host calls `DeclareHostExtensions` with a participant for
+  every mounted extension, `paymentus` included (task 21), and an
+  integration test runs feature AC solo-team-delete on the wired host.
 - The host startup checks: the policy and the gate are both registered; the
   Work mode matches the Firebase project and a Stripe key of that mode
   exists; Sneat Work's G7 `Config.Stripe(live)` returns a client only for
@@ -663,6 +671,10 @@ Build paymentus `space-products` (R32):
   `expired`) (tests: expiry and a second start before the first fact;
   a session completed before its deadline with `Ready` delayed past it);
 - the 3DS path through `HostedInvoiceURL` for `actionInvoiceID`;
+- a bounded `SpaceDataCleanupParticipant` for `paymentus`, required with
+  `RequireSpaceDataCleanup("paymentus")`: it reads the registered products'
+  records by ID (no query) and refuses the deletion while any exists, so a
+  space's `ext/paymentus` records are never orphaned;
 - the entitlement-changed hook for products, called in every transaction
   that creates or changes E, the support command's allocation included
   (paymentus AC change-hook-on-every-write).
@@ -674,7 +686,7 @@ Tests: the feature's ACs, in the emulator and Stripe TEST.
 
 **Id:** task-22
 **Verifies:** sneat-work-plans#ac:archive-join-restore
-**Depends-On:** 1
+**Depends-On:** 1, 2
 **Status:** planning
 
 Core REQ brief-status-sync and REQ status-hook (R36). Specified here,
