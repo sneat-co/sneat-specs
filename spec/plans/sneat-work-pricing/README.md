@@ -695,9 +695,10 @@ Build paymentus `space-products` (R32):
   Stripe idempotency key and a maximum-length space ID fits G7's limit
   (tests: two buyers check out and retry concurrently; a 128-character space
   ID through creation, lookup and retry); the generation is `n`, allocated by every
-  checkout (the support command refuses space-product subscriptions until
-  sneat-co/backstage#915), and a fact without a `ref` is refused and
-  alerted;
+  checkout, and a fact without a `ref` is refused and alerted;
+- the support command refuses a space-product subscription before any
+  generation allocation, record write, hook call or Stripe call, until
+  sneat-co/backstage#915 (paymentus AC support-refuses-space-products);
 - after `Ready`, the start answers `processing`, and expiry applies only
   before `Ready` and only on Stripe's confirmation for that session and ref
   (its `checkout.session.expired` event, or a start's re-read showing
@@ -715,7 +716,8 @@ Build paymentus `space-products` (R32):
 
 Sneat App adopts the same record in place of its R1; DataTug migrates later.
 Tests: the feature's ACs, in the emulator and Stripe TEST. This task also
-verifies paymentus `space-products` AC space-deletion-guarded, among that
+verifies paymentus `space-products` ACs space-deletion-guarded and
+support-refuses-space-products, among that
 feature's ACs (a plan's `Verifies` field can name only this repository's
 source feature, so the cross-repository link is stated here).
 

@@ -1446,7 +1446,11 @@ Work stores no refund, dispute or subscription state; it sees only E.
 - **Changes nothing:** an open dispute, a pending refund, a partial reversal,
   or a reversal of an earlier period's payment.
 
-Support re-grants by a new subscription where policy allows (OQ-12).
+Support re-grants by a new subscription (OQ-12) are deferred: the support
+command refuses space-product subscriptions until
+[sneat-co/backstage#915](https://github.com/sneat-co/backstage/issues/915)
+specifies their create and recovery. Until then a re-grant is a new
+checkout by the buyer.
 
 #### REQ: lifecycle-downgrade
 
