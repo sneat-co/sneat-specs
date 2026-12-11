@@ -774,7 +774,9 @@ reads in up to four rounds, all in `PrepareWrite`, before any write:
    briefs, `k` documents.
 
 A Pro actor's action reads 4 documents beyond the space, in 2 rounds; a Free
-actor's reads `5 + k`, in 4 rounds. `k` is the number of those briefs:
+actor's reads `5 + k`, in 4 rounds, or `4 + k` in up to 3 rounds when E is
+skipped (`entitlementSpaceID` empty, a user who never opened checkout); the
+cost table has the detail. `k` is the number of those briefs:
 typically 1 to 2, more for a user who lapsed from Pro with many teams.
 
 **Then, in order:**
