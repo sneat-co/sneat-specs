@@ -592,9 +592,11 @@ approved with the phase 2 storage fields, build:
 Owned by the Sneat App checkout lane, and shipped: paymentus
 `backend/v0.111.0` (f256dfb8, "Automatic tax on everywhere; VAT-inclusive
 prices") collects the billing address in `SaveCard` and turns automatic tax
-on. What remains here: the Sneat Work host's paymentus dependency is at
-`backend/v0.111.0` or later, and the Pro checkout price test (feature AC
-pro-checkout-prices) passes in Stripe TEST.
+on. Done when the Sneat Work host's paymentus dependency is at
+`backend/v0.111.0` or later. The €11 and €99 first-invoice assertions (feature
+AC pro-checkout-prices) run in task 9, once the catalogue rows (task 10) and
+the checkout wiring exist. This task verifies only that AC's tax prerequisite
+(automatic tax on, so the advertised price includes VAT).
 
 ### Task 18: Paymentus prerequisite: scheduled price change
 
@@ -663,11 +665,12 @@ Build paymentus `space-products` (R32):
   the next `ref` before the delayed webhook); one Stripe shows `incomplete`
   is cancelled only after its first invoice is confirmed void, by
   `VoidInvoice` with `VoidKey(product, invoice)` (the Stripe call and key of
-  `stripesubs/void.go`, whose task voids only funded invoices), with any
-  wallet give-back (possible only on a trial start's `subscription_cycle`
-  first paid invoice) left to the existing `invoice.voided` handling
-  (`OutcomeVoidedReturned`), never a separate refund (tests: an unfunded
-  open first invoice; a funded one given back once); one Stripe
+  `stripesubs/void.go`, whose single-invoice path can skip an unfunded
+  invoice), with any wallet give-back left to the existing `invoice.voided`
+  handling (`OutcomeVoidedReturned`), never a separate refund (test: an
+  unfunded open first invoice; an `incomplete` plan's invoice is never
+  funded, because G7 funds only `subscription_cycle` drafts and a failed
+  cycle invoice makes the subscription `past_due`, which holds); one Stripe
   shows holding, or whose void fails, is never cancelled and the start
   answers `processing`; the final transaction re-applies the ordered cases
   (tests: payment between the read and the void; a restart that stopped
@@ -733,8 +736,11 @@ reviewed as code:
   5 minutes old, never finishing early); a newer revision stops it; a cursor
   ahead of the task's means the batch already committed, and it stops; the
   brief-change commit sets `briefFanout` with an empty cursor and
-  `affectsRank` (true for archive and restore, false for a rename, R51;
-  test: a rename of a 12-member team never yields `work_converging`), so a cleared
+  `affectsRank` (true for archive and restore, false for a rename, R51; a
+  rename that supersedes an unfinished chain whose `affectsRank` is true
+  keeps it true, since its chain finishes that chain's convergence; tests:
+  a rename of a converged 12-member team never yields `work_converging`; a
+  rename during a restore keeps the guard), so a cleared
   `briefFanout` at the task's own revision means the chain finished, and
   the task writes nothing (test: the final batch redelivered writes
   nothing);
