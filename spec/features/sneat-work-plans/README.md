@@ -790,9 +790,14 @@ typically 1 to 2, more for a user who lapsed from Pro with many teams.
    - **Status (Free actor).** Where a space record's `status` differs from
      the actor's brief, the unfinished archive or restore is applied to the
      actor's sets (REQ counted-memberships): a restored child shadows its
-     parent again, an archived one releases it. Where this makes S counted
-     for a Free actor, the actor is added to S's `freeMembers` in memory, by
-     the delta rule, before the active-space and first-nine steps.
+     parent again, an archived one releases it.
+   - **Stored state (Free actor).** S's `(counted, basis)` derived from the
+     corrected view is compared with the actor's stored R-W in S, whatever
+     made them differ (an unfinished transition, or a grant that converged
+     the R-W during an archive later reversed by a restore). Where S is
+     counted but the stored R-W is not, the actor is added to S's
+     `freeMembers` in memory, by the delta rule, before the active-space and
+     first-nine steps.
 
    Every later step uses the corrected view.
 7. **Pro holds** for the actor (E holds): allow, basis `pro`.
@@ -1091,30 +1096,34 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   M runs on or after the 2nd of M+1 (UTC), and only when the BigQuery
   subscription is drained up to the cutoff (it has no undelivered message,
   or its oldest undelivered message was published after the cutoff), the
-  dead-letter replay subscription holds no message that is not yet
-  recorded in an incident with its UTC month, checked at report time by a
-  pull that does not acknowledge, not by an alert or a metric (so a dead
-  letter whose alert is still on its way holds every open month), and no **delivery
-  incident** holds M. An incident is opened by every
+  dead-letter replay subscription has no unacknowledged message, leased
+  ones included, in two readings of its backlog 10 minutes apart (the
+  operator acknowledges a dead letter only after recording it in an
+  incident and replaying it, so a dead letter whose alert is still on its
+  way, or one an operator holds, keeps every open month `incomplete`), and
+  no **delivery incident** holds M. An incident is opened by every
   dead-letter alert and by every alert that the primary subscription's
   oldest undelivered message is older than 1 day (well inside its 7-day
   retention, so a row cannot expire unnoticed even if forwarding fails).
 
   - **A dead-letter incident.** The operator pulls its messages from the
-    replay subscription and records each row's `action_id` and UTC month.
-    It holds a month while one of its rows from that month is not confirmed
-    in the base table by `action_id` **and** that month (a row of the same
-    action from another month does not count). A message already recorded
-    as January leaves a drained December free to close.
+    replay subscription and records each row's `action_id` and UTC month,
+    from its `occurred_at`, before replaying and acknowledging it. It holds
+    a month while one of its rows from that month is not confirmed in the
+    base table by `action_id` **and** that month (a row of the same action
+    from another month does not count). Once its messages are replayed and
+    acknowledged, a January row's incident leaves a drained December free
+    to close.
   - **A primary-backlog incident.** Its rows cannot be pulled: the primary
-    is a BigQuery export subscription. It records the publish-time window
-    from the oldest undelivered message's publish time at the alert to the
-    time the backlog drains, and holds every UTC month from that of the
-    window's start minus 5 minutes to that of its end. It closes when the
-    subscription has drained and the oldest-undelivered-age metric stayed
-    below the 7-day retention for the whole window, so no message expired;
-    a message dead-lettered meanwhile is covered by its own dead-letter
-    incident. If expiry cannot be excluded, it never closes.
+    is a BigQuery export subscription. It records `t0`, the publish time of
+    the oldest undelivered message at the alert, and holds every UTC month
+    from that of `t0` minus 5 minutes to that of the time the backlog
+    drains. It closes only when the subscription is drained (two readings
+    of zero, 10 minutes apart) before `t0` plus the 7-day retention, the
+    oldest message's absolute expiry: every later message expires later,
+    so none was lost. A message dead-lettered meanwhile is covered by its
+    own dead-letter incident. If the backlog is not drained by that
+    deadline, the incident never closes and its months stay `incomplete`.
   - An incident whose months are still unknown holds every open month. A
   January incident therefore never holds a December that has drained.
   Otherwise the report says `incomplete` and is rerun; an incident whose
@@ -2368,8 +2377,8 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 **Scenario:** superseded chains
 **Given** the same five members, with fan-out batches of 2
-**When** (1) Backend is archived and renamed after the archive's first batch; and (2) separately, Backend is archived, Ana accepts an invitation elsewhere before the fan-out reaches her (her grant corrects her Backend and Engineering R-W), and Backend is restored before any fan-out reaches her
-**Then** once the last chain finishes, both R-D records hold exactly the counts and `freeMembers` of Backend's final status, in both cases
+**When** (1) Backend, archived, is restored, and renamed while active after the restore's first batch; and (2) separately, Backend is archived, an admin regrants Ana a role in Engineering before the fan-out reaches her (her grant converges her Backend R-W to uncounted and her Engineering R-W to counted), Backend is restored before either fan-out reaches her, and she posts in Backend and changes her active space to Backend before the fan-out resumes
+**Then** in (2), after the regrant her Backend R-W is uncounted and her Engineering R-W counted; her post and her settings change are allowed with her original join-order place; and in both cases, once the last chain finishes, both R-D records hold exactly the counts and `freeMembers` of Backend's final status
 
 ### AC: active-space-settings-change
 

@@ -630,8 +630,9 @@ Build paymentus `space-products` (R32):
   guard (today `stripesubs/facts.go` `loadFact` compares the product record);
 - the start: one checkout at a time, reuse of an open card page, cancel and
   restart from `incomplete` only after Stripe still shows it `incomplete`
-  (a subscription Stripe shows holding is never cancelled; the start
-  answers `processing`), `pending` kept through Ready (its `sessionID`
+  and confirms its first invoice void (a subscription Stripe shows holding,
+  or whose void fails, is never cancelled; the start answers `processing`;
+  test: payment between the read and the void), `pending` kept through Ready (its `sessionID`
   cleared) and cleared on Refused, the first fact for its ref, or expiry, and
   one billable subscription per entitlement space and product;
 - `EntitlementSpace` carried on `SaveCardRequest` and the setup session's
@@ -720,9 +721,10 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   incident holds M (feature REQ monthly-activity: incidents from dead-letter
   alerts, each holding the UTC months of its rows until each row is
   confirmed by `action_id` and month, and from a primary backlog older than
-  1 day, holding the months of its publish-time window until it drains
-  with no message past retention), and the replay subscription holds no
-  message not yet recorded in an incident, else `incomplete`; a month in
+  1 day, holding the months from its oldest message's publish time `t0`
+  until it drains, closing only if drained before `t0` plus 7 days), and the
+  replay subscription has no unacknowledged message, leased ones included,
+  else `incomplete`; a month in
   `activeMonths` is confirmed however old; an absent month is a phantom
   unless `activeMonths` is full and the month predates its oldest entry, or
   R-D is gone: then `unverifiable`; a replayed dead-letter row reruns the
@@ -781,10 +783,13 @@ Tests, with fakes for both sinks and an injected clock:
   `action_id`: a January dead letter with only the December row present
   keeps January open; a known January incident leaves a drained December
   final; a primary backlog past 1 day with forwarding broken opens an
-  incident, which closes once the backlog drains with its age below 7 days
-  and stays open when it reached 7 days; a drained primary with one
-  December dead letter whose alert is delayed keeps December `incomplete`,
-  and once that message is recorded as January, December may close; a refused request in an archived space reads nothing beyond the
+  incident, which closes once the backlog drains before `t0` plus 7 days
+  and stays open when a message expires between two backlog readings; a
+  drained primary with one December dead letter whose alert is delayed, or
+  that an operator holds on a lease, keeps December `incomplete`; and with
+  one December and one January dead letter, December stays open until its
+  own row is confirmed, while the January row, replayed and acknowledged,
+  no longer holds December; a refused request in an archived space reads nothing beyond the
   space;
 - a BigQuery dry run of the report query records the bytes scanned, so a
   query that stops pruning fails the test;
