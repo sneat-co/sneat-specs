@@ -243,10 +243,20 @@ In `sneat-work/backend` (R29), build:
   Free path, and the empty-pointer path separately.
 - **Status correction.** Where a space record's `status` differs from a
   brief, decide on the corrected view, in memory only; neither a grant nor
-  the gate writes the brief's `status`; `StatusChanged` skips a member only
-  when its R-W already matches (`counted`, `basis`).
-- **Unbillable operations** pass the gate with no read, no mutation ID and
-  no write.
+  the gate writes the brief's `status`. An allowed grant writes the R-W and
+  R-D of every space whose stored `counted` or `basis` differs from the
+  post-grant corrected view. `StatusChanged` skips a member only when its
+  R-W in the space and in each of the space's ancestors in the member's tree
+  already match. Test: a grant into a deeper child during an unfinished
+  restore, then the restore's fan-out; the ancestor's `freeMembers` entry is
+  gone after both.
+- **Membership operations** (grants, leaving, admin removal, contact
+  archive) pass the gate at once; admission governs them.
+- **Unbillable operations** check maintenance and archive status on the
+  loaded space (steps 1 to 3), then pass with no further read, no mutation
+  ID and no write; `get_scrum` in an archived or maintenance space serves
+  the read without its lazy write. Tests: a timer and `fix_counts` refused
+  in an archived space; `get_scrum` answers there.
 - **Setup and removal reads.** On a setup transition, the creator's user
   record, R-C, E and R-W; on shared→solo, the remaining member's; the E of a
   user for whom a space becomes counted again.
@@ -588,9 +598,13 @@ Build paymentus `space-products` (R32):
 - `EntitlementSpace` carried on `SaveCardRequest` and the setup session's
   metadata, for products whose entitlement space differs from the buyer's
   space (Sneat App);
-- the subscription generation from the checkout `ref` in the subscription's
-  metadata, with `(created, ID)` only for subscriptions made outside a
-  checkout;
+- the G7 `ref` as `{entitlementSpaceID}_{n}`, so two buyers' first
+  checkouts never share a Stripe idempotency key (test: two buyers check out
+  and retry concurrently); the generation is `n`, allocated by every
+  checkout and by the support command, and a fact without a `ref` is
+  refused and alerted;
+- after `Ready`, the start answers `processing`, and expiry applies only
+  before `Ready` (tests: expiry and a second start before the first fact);
 - the 3DS path through `HostedInvoiceURL` for `actionInvoiceID`;
 - the entitlement-changed hook for products.
 
@@ -650,8 +664,10 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   space); the report runs on or after the 2nd of M+1, only when the
   subscription is drained to the cutoff (end of M plus 5 minutes: no
   undelivered message, or the oldest published after it) and the dead-letter
-  replay subscription holds no row with `occurred_at` in M, else
-  `incomplete`; a month in
+  replay subscription holds no row with `occurred_at` in M, and every
+  dead-letter alert raised since the start of M is resolved with the row
+  confirmed in BigQuery, else `incomplete` (so a dead letter that expired
+  unresolved keeps the month open); a month in
   `activeMonths` is confirmed however old; an absent month is a phantom
   unless `activeMonths` is full and the month predates its oldest entry, or
   R-D is gone: then `unverifiable`; a replayed dead-letter row reruns the
@@ -665,10 +681,12 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   `billable_actions_dedup` (one row per `action_id`, computed `month` =
   `DATE_TRUNC(DATE(occurred_at), MONTH)`), applied in the EU region per
   project, with the topic, the BigQuery subscription with
-  `--use-table-schema`, a dead-letter topic with an alert and a replay
-  subscription on it (retained 7 days; the operator may pull, republish to
-  the main topic, and acknowledge after delivery, rehearsed on staging),
-  provisioned before forwarding is enabled, and narrow IAM
+  `--use-table-schema`, a dead-letter topic (message retention 31 days)
+  with an alert and a replay subscription on it, provisioned before
+  forwarding is enabled; the operator pulls, republishes to the main topic,
+  confirms the row in BigQuery by `action_id`, and only then acknowledges and
+  resolves the alert (rehearsed on staging with an early-month row); and
+  narrow IAM
   (publish on the topic; BigQuery Data Editor on the table only), as
   `aicloud/telemetry/README.md` does;
 - alerts on `work_audit_write_failed` and on routine `work_audit_failover`;

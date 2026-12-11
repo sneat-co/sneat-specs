@@ -1030,7 +1030,10 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   subscription is drained up to the cutoff (it has no undelivered message,
   or its oldest undelivered message was published after the cutoff) and
   the dead-letter replay subscription holds no row whose `occurred_at` is
-  in M; otherwise it reports `incomplete` and is rerun. Direct writes do not
+  in M, and every dead-letter alert raised since the start of M is resolved
+  with its row confirmed in BigQuery by `action_id`; otherwise it reports
+  `incomplete` and is rerun. A dead letter that expired unresolved therefore
+  keeps the month open. Direct writes do not
   pass through Pub/Sub and need no check. The operator owns
   dead-letter replay. A row replayed after a final report reopens that
   month: the report is rerun, and phase 2 sends the difference as Paymentus
@@ -1560,7 +1563,7 @@ apart from document writes.
 | Operation | Reads (by ID, in the transaction) | Writes | Tasks |
 |---|---|---|---|
 | Home page | 1 for the spaces list; plan labels +1 before any checkout (R-C), +2 with a pending checkout or as the payer (R-C, E), +3 after a failed first checkout (with the rules lookup) | 0 | 0 |
-| Grant into a work space (accept, add, SSO) | user and space (core, today), then **+4**: R-C, E, S's R-D, the user's R-W. **Free user:** +1 to 2 space records (status correction). **+2 per space whose counted state changes** (its R-D and R-W), and on a setup transition the creator's user record, R-C, E and R-W (+4; +k space records for a Free creator). Core's propagation adds its own reads per ancestor (core REQ upward-membership) | **+3**: R-C, R-W, R-D. **+1 R-W per propagated ancestor** (counted false). **+2 per space whose counted state changes**. **+1** creator's R-C on a setup transition | 0 |
+| Grant into a work space (accept, add, SSO) | user and space (core, today), then **+4**: R-C, E, S's R-D, the user's R-W. **Free user:** +1 to 2 space records (status correction). **+2 per space whose counted state changes** (its R-D and R-W), and on a setup transition the creator's user record, R-C, E and R-W (+4; +k space records for a Free creator). **+1 R-D per propagated ancestor** (its state and solo check). Core's propagation adds its own reads per ancestor (core REQ upward-membership) | **+3**: R-C, R-W, R-D. **+1 R-W per propagated ancestor** (counted false). **+1 creator R-W per space where the creator starts counting** on a setup transition. Writes to one document are merged and counted once. **+2 per space whose counted state changes**. **+1** creator's R-C on a setup transition | 0 |
 | Create a space | + parent, by core; **+1** the creator's R-C | R-D + the creator's R-W + R-C (`soloSpaceIDs`), with the space (**+3**) | 0 |
 | Refused grant | as above, up to the refusal | 0 | 0 |
 | Removal | **+3**: R-C, S's R-D, the leaver's R-W. **+4** on shared→solo (the remaining member's user record, R-C, E and R-W). **+1** E of the user for whom a space becomes counted again. **+2 per space that becomes counted again** | **+3**: R-C, R-D, the R-W delete. **+2** on shared→solo. **+2 per space that becomes counted again** | 0 |
