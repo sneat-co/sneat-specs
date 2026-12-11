@@ -1581,7 +1581,10 @@ migration. Its exact steps are plan task 8; the spec fixes these invariants:
   archive, restore and guarded content write in those trees with
   `work_maintenance`, marked or not. No write in an approved space can bypass
   the gate, and no membership changes under the pass. The pass starts only
-  once no instance with the old configuration serves traffic.
+  after the fence of plan task 8: no instance with the old configuration
+  serves traffic **and** every transaction, task and brief fan-out started
+  under it has finished (rehearsed with a grant paused inside its
+  transaction when maintenance begins).
 - **No paid state to lose.** LIVE Pro checkout stays off until the verify
   passes (REQ pro-entitlement). The pass still reads each user's entitlement E
   and derives `basis` from it; it never assumes Free.
