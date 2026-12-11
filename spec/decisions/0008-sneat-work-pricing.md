@@ -79,8 +79,9 @@ The specification is the
     checked at the billable action, never at join, and Pro actors are never
     refused;
   - **the last 12 months in which each space was active (R46), and an
-    audit of every billable action in BigQuery (R43 to R45), from which
-    billing reports are built; counts are computed there.**
+    audit of every billable action in BigQuery (R43 to R45, R49), from
+    which billing reports are built; counts are computed there. All times
+    are UTC (R48). The storage layout is approved (R50).**
 - **Business yearly.** It buys space places in advance at 10 months' price, and
   active spaces beyond them are billed monthly (R10).
 - **Launch order.** Free and Personal Pro launch first. Business follows when
@@ -229,7 +230,46 @@ are marked, and a later ruling wins.
     `spaces/s_backend/ext/work.months` ?" Recorded as R-D `activeMonths`,
     the last 12 active months.
 47. On that field: "Yes, I approve activeMonths field". This approves R-D
-    `activeMonths` only; the rest of the storage layout awaits approval.
+    `activeMonths` only; the rest of the storage layout awaited approval
+    (approved by R50).
+48. "All times in UTC". Every stored timestamp, every month key and every
+    monthly window is UTC; display in the user's own zone is out of scope.
+49. On a failed audit write: "If work space is already marked active and we
+    failed to write audit record log it as error but do not fail
+    operation". If both audit writes fail and the current UTC month is
+    already in R-D `activeMonths`, the action commits with an ERROR log and
+    an alertable metric; otherwise it fails with 503 `audit_unavailable`.
+50. Asked "Do you approve the storage layout in the attached review,
+    including the BigQuery audit kept for 24 months?", the founder answered
+    "Approve layout" (2026-12-11). This approves the records in the storage
+    review, the extension ID `work`, the BigQuery table
+    `sneat_work.billable_actions` fed through Pub/Sub with a direct-write
+    failover and kept 24 months by partition expiry, and all times in UTC.
+
+Two founder questions were answered by the coordinator, not ruled
+(2026-12-11):
+
+- "Should we split year and month into separate fields in BigQuery?" No:
+  `occurred_at` is the only time column, the dedup view computes `month`,
+  and reports filter a UTC range of `occurred_at` so partitions are pruned.
+- "Can we fail over if Pub/Sub unavailable to direct write to BigQuery?"
+  Yes: on a publish error or timeout (1 s), the gate writes the same row
+  with BigQuery insertAll (1.5 s), and failovers are counted.
+
+Open questions closed at their recommended defaults, by the founder's
+standing pre-approval of recommended options (2026-12-11):
+
+- Sneat App's plan summary (paymentus `space-products` OQ-1): (Recommended)
+  default, founder pre-approval. Option B: every locked write reads the
+  product record by ID, +1 read per locked write; no Paymentus summary on
+  `spaces/{family}`.
+- Contact details under propagation (core OQ-8): (Recommended) default,
+  founder pre-approval. Members who came in through a team see the company's
+  member names and roles; phone and email stay visible to managers and to
+  the person's own teams.
+- Leaving under propagation (core OQ-7): (Recommended) default, founder
+  pre-approval. Leaving an ancestor while still a member of a descendant is
+  refused with `leave_descendants_first`.
 
 The fleet VAT principle is from the brief (§3), in the founder's words: "All
 advertised product prices are inclusive of applicable VAT, regardless of

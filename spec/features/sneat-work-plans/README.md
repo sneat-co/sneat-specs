@@ -201,7 +201,8 @@ its **observable good result**.
   Sneat Work owns is a field of `users/{uid}`.
 - **Environment mode.** `live` in production, `test` in staging and the
   emulator. Each Firebase project has exactly one (REQ test-live-isolation).
-- **Month.** A calendar month in UTC, written `YYYY-MM`.
+- **Month.** A calendar month in UTC, written `YYYY-MM` (R48: all times in
+  UTC; Storage layout, **All times in UTC**).
 
 ### Decision table
 
@@ -373,7 +374,7 @@ serialize; the second sees the selection and is refused if its space differs.
 A pre-Pro selection is therefore never carried into the lapse.
 
 The user can change their active space in settings, at most once per calendar
-month (PROPOSED, OQ-13). A settings change records
+month, a UTC month (R48) (PROPOSED, OQ-13). A settings change records
 `activeSpaceChangedMonth`; an automatic selection does not. Pro users ignore the
 active space.
 
@@ -755,6 +756,11 @@ role allows the write.
 Admin actions in an ancestor need a manager role (core REQ
 inherited-rights-allowlist), which propagation never gives.
 
+Contact details in an ancestor follow core REQ inherited-rights-allowlist
+(former core OQ-8, (Recommended) default, founder pre-approval, 2026-12-11):
+every member sees names and roles; phone, email and other details only a
+manager, or a reader in their own team (plan task 24).
+
 ### Refusal and upgrade
 
 #### REQ: refusal-response
@@ -827,44 +833,135 @@ element. (The founder suggested `months`; `activeMonths` says what it holds.)
   retried one finds the month present.
 
 **The BigQuery audit (R43 to R45).** Table `sneat_work.billable_actions`, one
-row per allowed billable action: `action_id`, `occurred_at`, `month`,
-`space_id`, `root_space_id`, `user_id`, `operation`, `kind` and `basis`. It
-follows the existing `ai_telemetry.events` pattern (sneat-core-modules
+row per allowed billable action: `action_id`, `occurred_at`, `space_id`,
+`root_space_id`, `user_id`, `operation`, `kind` and `basis`. `occurred_at`, a
+UTC `TIMESTAMP`, is the only time column: no month, year or day is stored.
+It follows the existing `ai_telemetry.events` pattern (sneat-core-modules
 `aicloud/telemetry`, sneat-go `pkg/modules/aicloud/telemetry.go`): Pub/Sub
 with a BigQuery subscription (`--use-table-schema`, a dead-letter topic),
-partitioned by day on `occurred_at`, clustered by `space_id` and `user_id`.
+partitioned by day on `occurred_at`, clustered by `space_id` and `user_id`,
+and kept 24 months by partition expiry (R50; former OQ-21).
 
 - **Identity.** `action_id` = `base62(sha256(actorID | mutationID))`, so a
-  transaction rerun and a client retry produce the same ID. Every report
-  reads the view `billable_actions_dedup`, one row per `action_id`.
-- **When (R45).** The row is published **before the commit**, inside the
+  transaction rerun and a client retry produce the same ID. Every count
+  removes repeats by `action_id`.
+- **One clock reading, in UTC (R48).** The gate reads the server clock once
+  per transaction attempt. That instant is the row's `occurred_at`, and its
+  UTC `YYYY-MM` is the month the gate checks and appends to `activeMonths`.
+  The day partitions and the view's month are UTC as well: BigQuery's
+  `DATE()` defaults to UTC. An action at 23:59:59 UTC on 31 December is in
+  December on both sides, whatever the user's or the server's time zone.
+- **The dedup view.** `billable_actions_dedup` keeps one row per `action_id`,
+  the earliest, and adds `month` = `DATE_TRUNC(DATE(occurred_at), MONTH)`,
+  computed, not stored. It is for ad-hoc reads only: a filter applied
+  outside the view cannot prune partitions, because the dedup's window
+  function sits between them, so a query through it scans the whole table.
+- **Report queries** filter the base table on a half-open UTC range of
+  `occurred_at` first, so BigQuery reads only that month's partitions, and
+  remove repeats after the filter. A filter on a derived or stored month
+  column would not prune. The December billing report:
+
+  ```sql
+  WITH december AS (
+    SELECT space_id, user_id
+    FROM `sneat_work.billable_actions`
+    WHERE occurred_at >= TIMESTAMP('2026-12-01 00:00:00+00')
+      AND occurred_at <  TIMESTAMP('2027-01-01 00:00:00+00')
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY action_id ORDER BY occurred_at) = 1
+  )
+  SELECT space_id, COUNT(DISTINCT user_id) AS people, COUNT(*) AS actions
+  FROM december
+  GROUP BY space_id
+  ```
+
+- **When (R45).** The row is written **before the commit**, inside the
   transaction function, in the gate's `ApplyWrite` after the worker has run
   and the gate has allowed the action. Writing it more than once is
-  harmless: nothing is charged per action, and the dedup view removes
-  repeats.
-- **Timeout.** Pub/Sub must accept the row within 2 seconds. If it does not,
-  the action fails with 503 `audit_unavailable`, nothing commits, and the
-  client retries with the same mutation ID. Recommended because the audit
-  must be complete (R44); continuing would lose rows again. The risk is
-  small: Pub/Sub usually accepts in tens of milliseconds, and the BigQuery
-  subscription decouples BigQuery itself, so a slow or unavailable BigQuery
-  never blocks an action; only a Pub/Sub outage does, and rows BigQuery
-  cannot take go to the dead-letter topic.
+  harmless: nothing is charged per action, and repeats are removed by
+  `action_id`.
+- **Failover (founder's question, 2026-12-11).** `ApplyWrite` writes the row
+  in up to two ways:
+  1. publish to the Pub/Sub topic, bounded at 1 second;
+  2. on a publish error or timeout, write the same row directly to
+     `sneat_work.billable_actions` with BigQuery `tabledata.insertAll`,
+     `insertId` = `action_id`, bounded at 1.5 seconds.
+
+  When both fail, the outcome depends on R-D, which the gate already holds
+  (R49):
+
+  - **The current UTC month is already in `activeMonths`:** the space is
+    already billable for the month. The gate logs at ERROR with
+    `action_id`, `space_id`, `user_id` and `operation`, increments the
+    alertable metric `work_audit_write_failed`, and lets the action commit.
+  - **The month is not in `activeMonths`** (this action would make the space
+    active): the action fails with 503 `audit_unavailable`; nothing commits,
+    and the client retries with the same mutation ID.
+
+  The worst case is about 2.5 seconds. Pub/Sub usually accepts in tens of
+  milliseconds; the AI telemetry publish allows 300 ms best-effort
+  (sneat-core-modules `api4aicloud/interaction.go`), and the audit allows
+  more because a refused post costs more than a slow one. insertAll rather
+  than the Storage Write API: sneat-go has no BigQuery client yet, its
+  Pub/Sub adapter uses the REST `google.golang.org/api/pubsub/v1` service,
+  and insertAll is one REST call in the same library family
+  (`google.golang.org/api/bigquery/v2`); the Storage Write API needs a gRPC
+  stream for a single row.
+- **The invariant (R49).** Every month in `activeMonths` has at least one
+  audit row, because the action that added the month could commit only once
+  its row was accepted. So the BigQuery billing report can never miss a
+  billable space-month; a row lost later in the month costs audit detail
+  only, never billing. Rows Pub/Sub accepted but BigQuery refused wait in
+  the dead-letter topic, which alerts and is replayed, so they still count.
+- **Per attempt.** The decision is taken in each transaction attempt from
+  that attempt's R-D read. A rerun reads R-D again and decides again; the
+  row is written again in every attempt.
+- **Two first actions at once.** A and B are Backend's first actions of
+  January, both read R-D without "2027-01", A's row is accepted and B's
+  both writes fail. B's `ApplyWrite` returns 503 `audit_unavailable`, which
+  aborts B's transaction without a rerun (core REQ write-gate-port), and A
+  commits the month. B's client retries with the same mutation ID: that
+  attempt reads R-D with "2027-01", and if the writes still fail it logs
+  the ERROR and commits. B is never committed without a row while the month
+  is absent; the only cost is one 503 and a retry.
+- **Duplicates from failover.** A publish that timed out but was delivered,
+  followed by the direct write, leaves two rows with one `action_id`.
+  insertAll's `insertId` removes repeats only on a best-effort basis; the
+  removal by `action_id` covers the rest, as it does for Pub/Sub redelivery
+  and reruns.
+- **One schema.** Both paths send the same row, built by one function; a
+  test checks that the Pub/Sub message and the insertAll row are identical.
+- **Failover is visible.** Every failover is logged with the Pub/Sub error
+  and counted by the metric `work_audit_failover` with outcome `direct_ok`
+  or `both_failed`. Routine failovers mean Pub/Sub is unhealthy. An action
+  committed without a row is counted by `work_audit_write_failed`, which
+  alerts.
+- **Residual risk.** Pub/Sub and BigQuery are separate services: either one
+  failing does not block posts. A failure common to both, such as a regional
+  outage, a revoked IAM grant or a network fault between the backend and
+  Google's APIs, blocks only a space's first billable action of a month,
+  until it ends (R49); later actions in an already active month commit
+  without their rows.
 - **Phantom rows.** A row can exist for an action that never committed: a
-  crash after the publish, a final transaction failure, or a later error,
+  crash after the write, a final transaction failure, or a later error,
   with no successful retry. Nothing is charged per action, so such a row
   only adds a stray line to the audit; it cannot make a team billable.
-- **Billing source (R44 to R46).** The BigQuery billing report proposes the
-  active `(space_id, month)` pairs from the dedup view; each is confirmed by
-  reading the space's R-D by ID (1 read per candidate space) and checking
-  `activeMonths`. A pair not in `activeMonths` is a phantom and is not
-  billed. Phase 2 charges the confirmed pairs through Paymentus metering
-  (REQ business-usage-report).
+- **Billing source (R44 to R46).** The billing report above proposes the
+  active `(space_id, month)` pairs; each is confirmed by reading the space's
+  R-D by ID (1 read per candidate space) and checking `activeMonths`. A pair
+  not in `activeMonths` is a phantom and is not billed. Phase 2 charges the
+  confirmed pairs through Paymentus metering (REQ business-usage-report).
+- **A retry across midnight.** A December attempt that wrote its row and
+  failed, retried and committed in January, leaves rows in both months, so
+  each month's report counts the action. Billing is per `(space, month)`
+  and confirmed against `activeMonths`, so nothing is charged wrongly; at
+  most December's action count is one higher.
 - **Refused actions** get no row. Logging them with `outcome:"refused"` is
   not recommended: refusals are already visible in logs and the gate's
   metrics, and a billing table should hold only billable rows.
-- **Environments.** Each Firebase project has its own dataset and topic, so
-  TEST and LIVE never mix.
+- **Environments and access.** Each Firebase project has its own dataset and
+  topic, so TEST and LIVE never mix. The backend's service account may
+  publish to the topic and append rows to the table (BigQuery Data Editor
+  on that table only).
 
 **Retries.** Each billable operation carries a
 client-generated **mutation ID**, generated once per user intent, reused on
@@ -1228,12 +1325,14 @@ or subscription state (R32).
 
 ## Storage layout
 
-**PROPOSAL, not approved.** Every record below needs the founder's explicit
-approval before it is built (backstage rule
-`storage-layout-needs-human-approval`). The plain-English review with every
-field, cost and example is the storage review prepared for the founder
-(R30: "Show me details first"). The `work` extension ID is itself a proposal:
-the `sneat-go-core/firestorepolicy` registry has `team` but no `work`.
+**Approved (R50, 2026-12-11).** The founder approved this layout from the
+plain-English storage review with every field, cost and example (R30: "Show
+me details first"; backstage rule `storage-layout-needs-human-approval`),
+including the extension ID `work` (the `sneat-go-core/firestorepolicy`
+registry has `team` and gets `work`, plan task 4), the BigQuery audit with
+its direct-write failover and 24-month retention, and all times in UTC.
+Phase 2 fields are approved separately with plan task 16. A change to any
+record here needs a new approval.
 
 **What the rulings changed.**
 
@@ -1261,6 +1360,30 @@ existing root, `users/{uid}` or `spaces/{S}`, and sits under that document's
 `ext/{extension}`: `ext/work` for Sneat Work, `ext/paymentus` for E. The
 subcollections below are nested there.
 
+**All times in UTC (R48: "All times in UTC").** One rule for every record
+below and for Paymentus's (paymentus `space-products`, `metered-billing`):
+
+- **Stored timestamps** are UTC instants: Firestore fields such as R-W
+  `joinedAt`, R-C `sync.at`, the `freeMembers` join times and E's dates;
+  BigQuery `occurred_at`; Paymentus's dates, which come from Stripe as Unix
+  times.
+- **Month keys** are `YYYY-MM` of the UTC calendar: R-D `activeMonths` and
+  `reported.month`, R-C `activeSpaceChangedMonth`, the audit view's computed
+  `month`, and Paymentus periods.
+- **Monthly windows** are UTC calendar months: the Free user's once-a-month
+  active-space change, invoicing month M in M+1, and Paymentus metering
+  periods and their `billing_cycle_anchor`.
+- **Source.** The server derives a month from its own clock, converted to
+  UTC before formatting (Go: `t.UTC().Format("2006-01")`), never from a
+  client value, the server's local zone, or a user's or space's zone. Tests
+  of month logic run with a non-UTC `TZ`.
+- **Display is out of scope.** The UI may show times in the user's own zone.
+  A space's time zone setting (core `SetSpaceTimezone`) is display only and
+  never decides a month.
+- **Audit (2026-12-11).** No Sneat Work, core or Paymentus spec in this
+  effort uses a local or user time zone for a stored value or a window; the
+  space time zone setting above is the only zone in them.
+
 **Naming (R37, R38: keep the `work` prefix; backstage
 `rule:firestore-collection-naming`).** Extension sub-collections carry the
 extension prefix because a Firestore collection ID is global: indexes,
@@ -1276,7 +1399,7 @@ task 1); phase 2 fields are approved with plan task 16.
 | E | `spaces/{personalSpaceID}/ext/paymentus/products/swork_pro` | Paymentus's record (paymentus `space-products`) | Paymentus only | gate, policy, `WorkPlanSync`, home page labels |
 | R-C | `users/{uid}/ext/work` | `{entitlementSpaceID:"p_ana", activeSpaceID:"s_backend", activeSpaceChangedMonth:"2026-12", soloSpaceIDs:["s_draft"], sync:{rev:7, at}, syncedRev:7}` | policy, gate (selection), entitlement-changed hook (`sync.rev`, the lapse reset), `WorkPlanSync` (`syncedRev`), settings, cutover | home page labels, policy, gate, `WorkPlanSync` |
 | R-D | `spaces/{S}/ext/work` | `{counts:{free:10, pro:3}, freeMembers:{u_ana:t1, u_ben:t2, …}, activeMonths:["2026-11","2026-12"]}` | policy (including at creation), gate, `WorkPlanSync`, cutover, `work` cleanup (delete) | gate, policy, the billing report's confirmation |
-| Audit (BigQuery, not Firestore) | `sneat_work.billable_actions`, view `billable_actions_dedup` | `{action_id, occurred_at, month:"2026-12", space_id:"s_backend", root_space_id:"s_acme", user_id:"u_ana", operation:"standup.add", kind:"standup", basis:"free"}` | the gate's `ApplyWrite`, before the commit, through Pub/Sub | reports, including the billing report |
+| Audit (BigQuery, not Firestore) | `sneat_work.billable_actions`, view `billable_actions_dedup` (adds the computed `month`) | `{action_id, occurred_at:"2026-12-11T09:30:00Z", space_id:"s_backend", root_space_id:"s_acme", user_id:"u_ana", operation:"standup.add", kind:"standup", basis:"free"}`; no stored month | the gate's `ApplyWrite`, before the commit, through Pub/Sub, or a direct BigQuery write on failover | reports, including the billing report |
 | R-W | `spaces/{S}/ext/work/workUsers/{uid}` | `{joinedAt, counted:true, basis:"free"}`. One per work-space membership, propagated ones included. `basis` is meaningful only while `counted`. | policy, `WorkPlanSync`, gate (actor correction), cutover | gate, policy |
 
 **Phase 2 fields** (REQ business-coverage):
@@ -1307,7 +1430,7 @@ apart from document writes.
 | Create a space | + parent, by core | R-D + the creator's R-W + R-C (`soloSpaceIDs`), with the space (**+3**) | 0 |
 | Refused grant | as above, up to the refusal | 0 | 0 |
 | Removal | **+3**: R-C, S's R-D, the leaver's R-W. **+2** on shared→solo (the remaining member's R-C and R-W). **+2 per space that becomes counted again** | **+3**: R-C, R-D, the R-W delete. **+2** on shared→solo. **+2 per space that becomes counted again** | 0 |
-| Billable action, Pro actor | **+4**: R-C, R-D, R-W, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **0**; **+1** (R-D `activeMonths`) on S's first action of the month. **+2** on an actor correction (R-W, R-D). **1** Pub/Sub publish (a BigQuery row) per attempt, before the commit | 0 |
+| Billable action, Pro actor | **+4**: R-C, R-D, R-W, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **0**; **+1** (R-D `activeMonths`) on S's first action of the month. **+2** on an actor correction (R-W, R-D). **1** Pub/Sub publish (a BigQuery row) per attempt, before the commit; on failover, **+1** direct BigQuery write | 0 |
 | Billable action, Free actor | **+5**: as Pro, plus the user record; **+1 to 2** space records (status correction). **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or retried | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
 | Pro fact (Paymentus) | Paymentus: E and its own; the hook: R-C (**+1**) | Paymentus: E; the hook: R-C (**+1**) | 1 `WorkPlanSync` |
@@ -1327,8 +1450,7 @@ apart from document writes.
 - **A Pro user in 200 counted spaces** lapses: 1 hook write, then 1 sync batch
   of 402 reads and up to 401 writes.
 
-**Approved by:** pending. Only R-D `activeMonths` is approved (founder,
-2026-12-11, R47: "Yes, I approve activeMonths field").
+**Approved by:** founder, 2026-12-11, "Approve layout" (R50).
 
 ## Acceptance Criteria
 
@@ -1664,7 +1786,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 **Scenario:** reports
 **Given** on staging with the audit pipeline deployed, in December Ana made 3 edits and Ben 2 in Backend, one of them published twice, and nobody acted in Frontend
-**When** an operator runs the December billing report on `billable_actions_dedup`
+**When** an operator runs the December billing report (the base table filtered on December's UTC range, repeats removed)
 **Then** Backend is listed with 2 people and 5 actions, Frontend is not, and Backend's R-D `activeMonths` contains "2026-12"
 
 ### AC: audit-row-before-commit
@@ -1673,8 +1795,40 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 **Scenario:** the BigQuery audit, before the commit
 **Given** a fake audit sink, and Ana's standup with mutation ID m1
-**When** the transaction function runs twice before it commits; then the client retries m1; separately, an action whose transaction fails after the publish; and an action whose publish does not complete within 2 seconds
-**Then** every publish of m1 carries the same `action_id` and its columns, and the dedup view shows one row; the failed transaction leaves one phantom row and R-D unchanged; and the slow publish fails the action with 503 `audit_unavailable`, with nothing committed
+**When** the transaction function runs twice before it commits; then the client retries m1; separately, an action whose transaction fails after the publish
+**Then** every publish of m1 carries the same `action_id` and its columns, and the dedup view shows one row; the failed transaction leaves one phantom row and R-D unchanged
+
+### AC: audit-failover
+
+**Requirements:** sneat-work-plans#req:monthly-activity
+
+**Scenario:** Pub/Sub unavailable
+**Given** a fake Pub/Sub publisher, a fake BigQuery writer and the failover metric, and Ana's standups
+**When** (a) the publish succeeds; (b) the publish fails and the direct write succeeds; (c) both fail, and the current month is not in Backend's `activeMonths`; (d) both fail, and the month is already in `activeMonths`; (e) the publish times out after 1 second but is delivered, and the direct write succeeds
+**Then** (a) one row arrives through Pub/Sub, with no direct write and no failover counted; (b) one row arrives through the direct write, identical to the Pub/Sub message, the action commits, and `direct_ok` is counted; (c) the action fails with 503 `audit_unavailable`, nothing commits, and `both_failed` is counted; (d) the action commits with no row, an ERROR log carries `action_id`, `space_id`, `user_id` and `operation`, and `work_audit_write_failed` is counted; (e) two rows carry one `action_id` and the dedup leaves one
+
+**Scenario:** two first actions of a month at once (R49)
+**Given** Backend's `activeMonths` lacks the current month, and A and B both read that R-D
+**When** A's row is accepted and B's two writes fail; A commits; then B's client retries with the same mutation ID while the writes still fail
+**Then** B's first attempt fails with 503 `audit_unavailable` and commits nothing; its retry sees the month in `activeMonths`, logs the ERROR, counts `work_audit_write_failed` and commits; the month has A's row
+
+### AC: utc-month-boundary
+
+**Requirements:** sneat-work-plans#req:monthly-activity
+
+**Scenario:** an action at the last second of the month, all times in UTC (R48)
+**Given** the backend runs with `TZ=America/Los_Angeles`, an injected clock, and Backend's R-D `activeMonths` is `["2026-11"]`
+**When** Ana acts in Backend at 2026-12-31T23:59:59Z and Ben at 2027-01-01T00:00:00Z
+**Then** Ana's row has that `occurred_at`, the dedup view gives it month 2026-12, the December report counts it and the January report does not; Ben's is in January on both; and `activeMonths` becomes `["2026-11", "2026-12", "2027-01"]`
+
+### AC: propagated-member-names-only
+
+**Requirements:** sneat-work-plans#req:ancestor-posting
+
+**Scenario:** an ancestor's member list
+**Given** Ana is in Backend and propagated into Acme; Ben is her teammate in Backend; Carl is Acme's admin
+**When** Ana opens Acme's members and Backend's members
+**Then** in Acme she sees names and roles and no phone or email; in Backend she sees Ben's phone and email; Carl sees every Acme member's details
 
 ### AC: phantom-audit-row-not-billed
 
@@ -2050,13 +2204,13 @@ scaffolded by the plan task that owns each AC.
 | The 9-Free-member cap (R23) | tenth-free-member-cap ✱, pro-actor-never-capped ✱, pro-members-not-counted, next-in-line-promoted, lapse-takes-join-order-place ✱, first-nine-tie-inline, lazy-upgrade-promotes-next ✱ | 1 | 6 |
 | Successful and unsuccessful upgrades | upgrade-resumes-acceptance ✱, checkout-off-until-cutover, upgrade-resumes-draft ✱, abandoned-upgrade-keeps-invitation ✱, sheet-not-repeated, pro-null-until-holds | 1 | 9, 12 |
 | Subscription expiration and downgrade | concurrent-first-actions-after-downgrade ✱, cancel-keeps-pro-until-period-end, undo-cancel, failed-payment-grace, refund-binds-to-period ✱, partial-refunds-reach-full ✱, stale-fact-for-old-subscription | 1 | 9 (undo-cancel after Paymentus Uncancel) |
-| Team hierarchy restructuring | sub-team-replaces-parent ✱, archive-join-restore ✱; core ACs | 1 | 2, 6 |
+| Team hierarchy restructuring | sub-team-replaces-parent ✱, archive-join-restore ✱, propagated-member-names-only; core ACs | 1 | 2, 6, 24 |
 | Monthly and annual pricing | pro-checkout-prices ✱, period-change-at-renewal | 1 | 9 (after scheduled-price-change) |
 | VAT-inclusive checkout | pro-checkout-prices ✱ (paymentus `vat` automatic tax) | 1 | 9 |
 | Business VAT registration and reverse charge | paymentus `buyer-business-billing` ACs | 2 | 14, 16 |
 | Payment webhook idempotency | fact-replay-no-double-effect ✱, stale-fact-for-old-subscription ✱, test-live-isolated ✱, host-mode-mismatch-refused; paymentus `space-products` ACs | 1 | 6, 9, 21 |
 | Duplicate checkouts | paymentus `space-products` two-tabs-one-subscription, abandoned-checkout-keeps-plan | 1 | 21 |
-| Server-side entitlement enforcement | audit-row-before-commit, phantom-audit-row-not-billed, unclassified-route-refused ✱, reorder-refused-keeps-order ✱, archived-space-refuses ✱, shared-list-non-member ✱, activity-commits-with-action ✱, lost-response-retry ✱, conflicting-mutation-id ✱, monthly-totals, new-space-created-with-state ✱, maintenance-refuses-work-writes, cutover-user-across-two-trees ✱, cutover-leaves-club-untouched | 1 | 6, 7, 8, 23 |
+| Server-side entitlement enforcement | audit-row-before-commit, audit-failover, utc-month-boundary, phantom-audit-row-not-billed, unclassified-route-refused ✱, reorder-refused-keeps-order ✱, archived-space-refuses ✱, shared-list-non-member ✱, activity-commits-with-action ✱, lost-response-retry ✱, conflicting-mutation-id ✱, monthly-totals, new-space-created-with-state ✱, maintenance-refuses-work-writes, cutover-user-across-two-trees ✱, cutover-leaves-club-untouched | 1 | 6, 7, 8, 23 |
 | Home page and pricing | home-page-one-read ✱, home-page-one-read-pro ✱, pricing-page-content, price-contract-verified | 1 | 11, 12, 13 |
 | Business units and usage | business-two-units ✱, business-covered-not-counted ✱, mid-month-business-purchase ✱, pro-only-activity-billed ✱, home-page-covered-one-read | 2 | 16 |
 
@@ -2103,11 +2257,6 @@ in the plan.
 - **OQ-20, counter contention on R-D under bulk SSO onboarding.**
   Recommendation: measure concurrent joins together with a retro before
   sharding.
-- **OQ-21, how long the BigQuery audit is kept.** Recommendation: 24 months,
-  by partition expiry, as the AI telemetry table expires after 180 days.
-  Long enough for disputes and year-on-year reports, and personal data
-  does not live forever. About 18 million rows a year at 1,000 active spaces
-  is a few GB, so cost is no reason either way. Alternative: keep forever.
 - **OQ-22, phase 1 large spaces.** Until Business launches, only a space's
   first 9 Free members can do billable work. Recommendation: accept, and say so
   in the FAQ.
@@ -2130,7 +2279,8 @@ in the plan.
     The "non-solo" half is the author's reading of R22, which says solo spaces
     don't count.
 
-Resolved by rulings and removed: OQ-9 (R29), OQ-3 (UTC month), OQ-4 (R27), OQ-5 and OQ-23
+Resolved by rulings and removed: OQ-21 (24 months by partition expiry,
+R50), OQ-9 (R29), OQ-3 (UTC month, R48), OQ-4 (R27), OQ-5 and OQ-23
 (R22), OQ-7 (Pro actors are never refused, R23), OQ-8 (R23), OQ-11 (the retry
 window in `stripe-settings`), OQ-16 (archived spaces never count), OQ-19 (the
 price contract), OQ-24 (R24 and R26), OQ-26 (R26).

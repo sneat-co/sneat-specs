@@ -22,7 +22,7 @@ It spans these repos:
 
 - sneat-co/sneat-core-modules (hierarchy and admission);
 - sneat-co/contactus (grant paths, upward propagation, removal,
-  archive_contact);
+  archive_contact, contact-detail reads under propagation);
 - sneat-co/sneat-go-core (the `work` extension registration);
 - sneat-co/sneat-firebase (rules, indexes, exemptions);
 - `sneat-work/backend`, a new Go module in sneat-co/sneat-work (R29);
@@ -54,11 +54,11 @@ Task 15 owns this end-to-end test.
 
 ### Prerequisites and ordering
 
-1. **Founder approval of storage (task 1)** gates every phase 1 write path, in
+1. **Founder approval of storage (task 1)** gated every phase 1 write path, in
    core, Paymentus and Sneat Work: core's space fields, the Paymentus
-   product record E, R-C, R-D and R-W, the indexes,
-   exemptions, and the `work` extension. The founder reviews them in
-   the plain-English storage review first (R30). The phase 2 fields (R-D
+   product record E, R-C, R-D and R-W, the BigQuery audit, the indexes,
+   exemptions, and the `work` extension. The founder approved them from
+   the plain-English storage review on 2026-12-11 (R50: "Approve layout"). The phase 2 fields (R-D
    `coverage` and `reported`, R-C `coveredSpaceIDs`) are approved with
    task 16.
 2. **Founder answers to the blocking open questions:** feature OQ-1 (the
@@ -101,13 +101,18 @@ Show the founder:
 - the Paymentus product record E (paymentus `space-products`);
 - the feature's phase 1 records R-C, R-D (with `activeMonths`) and R-W;
 - the BigQuery audit: dataset `sneat_work`, table `billable_actions` and its
-  dedup view, the Pub/Sub topic and subscription, and its retention
-  (feature OQ-21). This is new infrastructure;
+  dedup view, the Pub/Sub topic and subscription, the direct-write failover,
+  and its retention (24 months by partition expiry). This is new
+  infrastructure;
 - the indexes, single-field exemptions and collection-group names;
 - the `work` extension registration.
 
 Record the approval verbatim in both features. No write path is built before
 it.
+
+**Done 2026-12-11:** the founder answered "Approve layout" (decision 0008,
+R50), including all times in UTC (R48). Recorded in the Work feature, core
+`space-hierarchy-and-admission` and paymentus `space-products`.
 
 ### Task 2: Core space hierarchy and admission
 
@@ -218,6 +223,11 @@ In `sneat-work/backend` (R29), build:
 - **Free-member index.** Every change to a member's `counted` or `basis`
   sets or deletes its `freeMembers` entry in the same R-D write; the first
   nine are sorted in memory by `(joinedAt, uid)`.
+- **All times in UTC (R48; feature Storage layout).** One server clock
+  reading per transaction attempt, converted to UTC before a month is
+  formatted: R-D `activeMonths` and R-C `activeSpaceChangedMonth` (the Free
+  user's once-a-month change, which reopens on the 1st, UTC). The clock is
+  injected, and month tests run with a non-UTC `TZ`.
 
 **Tests** (Firestore emulator): every AC above, plus a property test that the
 index equals an R-W query after random grant, removal, lapse, archive and
@@ -427,7 +437,9 @@ the phase 2 known issues (feature § Business: known issues) are resolved and
 approved with the phase 2 storage fields, build:
 
 - `CoverageSync`, reading the company's E for `swork_business`;
-- the gate's billing-scope step and usage reports;
+- the gate's billing-scope step and usage reports, with every month and
+  window in UTC (R48): R-D `reported.month`, invoicing month M in M+1, and
+  Paymentus metering periods;
 - the company checkout;
 - the Business pricing on the page.
 
@@ -534,34 +546,86 @@ transition's commit is visible.
 ### Task 23: The BigQuery audit of billable actions
 
 **Id:** task-23
-**Verifies:** sneat-work-plans#ac:audit-row-before-commit, sneat-work-plans#ac:monthly-totals
+**Verifies:** sneat-work-plans#ac:audit-row-before-commit, sneat-work-plans#ac:monthly-totals, sneat-work-plans#ac:audit-failover, sneat-work-plans#ac:utc-month-boundary
 **Depends-On:** 1, 6
 **Status:** planning
 
-Feature REQ monthly-activity, R43:
+Feature REQ monthly-activity, R43 to R45, R48, R49:
 
-- the `AuditSink` interface in `sneat-work/backend`, published from the
-  gate's `ApplyWrite` before the commit (R45), with a 2-second bound; a
-  timeout fails the action with 503 `audit_unavailable`;
-- the billing report query, which confirms each candidate space-month
-  against R-D `activeMonths` (1 read per candidate space);
-- the Pub/Sub adapter in sneat-go, wired like `pkg/modules/aicloud/telemetry.go`
-  (wire only);
-- `bigquery.sql` for dataset `sneat_work`, table `billable_actions`
-  (partitioned by day on `occurred_at`, clustered by `space_id, user_id`) and
-  view `billable_actions_dedup`, applied in the EU region per project, with
-  the topic, the BigQuery subscription with `--use-table-schema`, a
-  dead-letter topic and narrow IAM, as `aicloud/telemetry/README.md` does;
-- tests: a fake sink for the ACs (a rerun transaction function, a client
-  retry, a phantom row, a slow publish), the billing report on staging
-  against the deployed view, and 100% statement coverage of the sink
-  package.
+- the `AuditSink` interface in `sneat-work/backend`, written from the gate's
+  `ApplyWrite` before the commit (R45): Pub/Sub first, bounded at 1 second;
+  on an error or timeout, the same row by BigQuery `tabledata.insertAll`
+  with `insertId` = `action_id`, bounded at 1.5 seconds. When both fail:
+  if the current UTC month is already in the R-D `activeMonths` read in
+  that attempt, log at ERROR (`action_id`, `space_id`, `user_id`,
+  `operation`), increment `work_audit_write_failed` and commit (R49);
+  otherwise fail with 503 `audit_unavailable`. One row builder for both
+  paths; failovers counted by `work_audit_failover`;
+- one clock reading per attempt, in UTC, feeding `occurred_at` and the
+  `activeMonths` month (R48);
+- the billing report query: a half-open UTC range on `occurred_at` over the
+  base table (pruned), repeats removed after the filter, each candidate
+  space-month confirmed against R-D `activeMonths` (1 read per candidate
+  space);
+- the Pub/Sub and BigQuery adapters in sneat-go, wired like
+  `pkg/modules/aicloud/telemetry.go` with the REST `google.golang.org/api`
+  services (wire only);
+- `bigquery.sql` for dataset `sneat_work`, table `billable_actions` (no
+  month column; partitioned by day on `occurred_at` with 730-day partition
+  expiry, R50; clustered by `space_id, user_id`) and view
+  `billable_actions_dedup` (one row per `action_id`, computed `month` =
+  `DATE_TRUNC(DATE(occurred_at), MONTH)`), applied in the EU region per
+  project, with the topic, the BigQuery subscription with
+  `--use-table-schema`, a dead-letter topic with an alert, and narrow IAM
+  (publish on the topic; BigQuery Data Editor on the table only), as
+  `aicloud/telemetry/README.md` does;
+- alerts on `work_audit_write_failed` and on routine `work_audit_failover`.
+
+Tests, with fakes for both sinks and an injected clock:
+
+- a rerun transaction function, a client retry and a phantom row;
+- publish OK; publish fails and the direct write succeeds; publish times
+  out but delivers, plus the direct write (two rows, one after dedup);
+- both fail in a month not yet in `activeMonths`: 503, nothing commits;
+- both fail in a month already in `activeMonths`: commit, ERROR log,
+  `work_audit_write_failed`;
+- the race: two first-of-month actions, A's row accepted and B's two writes
+  failing; B answers 503 and commits nothing, and B's retry commits with
+  the ERROR log once A has added the month;
+- both writers produce identical rows (one schema);
+- the month boundary, with `TZ=America/Los_Angeles`: an action at
+  2026-12-31T23:59:59Z is December in `occurred_at`, the view's `month`,
+  the December report and `activeMonths`; one at 2027-01-01T00:00:00Z is
+  January on all four;
+- the billing report on staging against the deployed table and view;
+- 100% statement coverage of the sink package.
+
+### Task 24: contactus contact details under propagation
+
+**Id:** task-24
+**Verifies:** sneat-work-plans#ac:propagated-member-names-only
+**Depends-On:** 3
+**Status:** planning
+
+Core REQ inherited-rights-allowlist, former core OQ-8 ((Recommended) default,
+founder pre-approval, 2026-12-11). In a tree with `inheritUpward`:
+
+- every member sees the space's member names and roles;
+- phone, email and other contact details only where the reader is a manager
+  or the space is one of the reader's own teams (lowest memberships);
+- Firestore rules deny a non-manager's direct reads of the contactus record
+  and contact documents there; contactus serves the member list through its
+  backend; trees without `inheritUpward` are unchanged;
+- the Sneat app's members page reads that endpoint in such trees.
+
+Tests (emulator): core AC propagated-member-sees-names-only, the rules
+(direct reads denied, managers allowed, other trees unchanged) and the
+endpoint's filtering.
 
 ## Open Questions
 
 Phase 1 is blocked by:
 
-- the founder's storage approval (task 1);
 - feature OQ-1 (the marker);
 - core OQ-5 (archive_contact removes membership).
 
