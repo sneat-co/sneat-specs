@@ -145,6 +145,12 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 **Status:** planning
 
 - Move `EnsureSpaceMember` and `ProvisionPrivateRoleSpace` onto the port.
+- Upward propagation (core REQ upward-membership, R35): in an opted-in tree,
+  `EnsureSpaceMember` and the invite claim also make the user a member of each
+  ancestor through the standard path (space `userIDs`, a brief with
+  `parentSpaceID`, a member contact with role `member`), each through the
+  port with grant path `propagate`; leaving an ancestor while still in a
+  descendant is refused (core OQ-7).
 - Move `remove_member` onto `RemoveSpaceBrief` and `Removed`.
 - Make `archive_contact` remove a member's membership through the removal
   function (core OQ-5).

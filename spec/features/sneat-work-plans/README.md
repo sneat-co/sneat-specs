@@ -355,7 +355,7 @@ empty value is treated as no selection.
 no valid selection, S is **eligible** when either:
 
 - S is counted for the actor and the actor is in S's first nine; or
-- S is solo, the actor is its only direct member, and the actor has no counted
+- S is solo, the actor is its only member, and the actor has no counted
   membership. A solo space has no Free-member index (nobody counts it), so no
   rank check applies.
 
@@ -492,24 +492,25 @@ generic entitlement record per entitlement space and product, written only
 from G7 facts (paymentus feature `subscription-entitlements`, plan task 21):
 `spaces/{personalSpaceID}/ext/paymentus/entitlements/{product}`, called **E**
 here. Sneat Work reads E by ID and never writes it. E carries the plan
-(`status`, `until`, `period`, `cancelAtPeriodEnd`, `paymentAction`), the
-subscription generation, the checkout in progress, and the buyer's `userID`.
+(`kind`, `status`, `currentPeriodEnd`, `cancelAt`, `switchTo`,
+`paymentFailed`, `actionInvoiceID`, `payerUserID`), the subscription
+generation, the open checkout and the last checkout's outcome.
 
-Pro **holds** when E's `holds` is true: its current subscription is `active`
-or `past_due`. Paymentus decides which subscription is current (by
-generation), applies reversal outcomes, and never lets a non-holding
-subscription replace a holding one. `incomplete`, `unpaid`, `canceled` and
-`ended` do not hold. Server decisions test `holds`, never `until > now`, so
-renewal webhook lag never removes Pro. A client never sees `holds` before Pro
-holds, including during a 3DS `incomplete` first payment.
+Pro **holds** when E holds (paymentus REQ holds): `plan.status` is
+`trialing`, `active`, `past_due` or `canceling`. `incomplete` and `ended` do
+not hold. Paymentus decides which subscription is current (by generation),
+applies reversal outcomes, and never lets a non-holding subscription replace
+a holding one. Server decisions test this, never `currentPeriodEnd > now`, so
+renewal webhook lag never removes Pro, and a 3DS `incomplete` first payment
+never holds.
 
 **Checkout** is Paymentus's generic start (`subscription-entitlements`): one
 checkout at a time per person and product, reusing an open card page,
 **Complete payment** through G7's `HostedInvoiceURL` for an `incomplete` first
 invoice, and `already_holds` for a buyer who holds, which Sneat Work turns into
-the period-change offer (REQ lifecycle-period-change). E's `checkout` field
-(`action_required` or `payment_failed`) reaches the client while the first
-payment is unfinished, so it never depends on `holds`.
+the period-change offer (REQ lifecycle-period-change). E's
+`actionInvoiceID` and `lastCheckout` reach the client while the first payment
+is unfinished, so the sheet never depends on Pro holding.
 
 **Work's projection.** Paymentus calls Sneat Work's entitlement-changed hook,
 in the transaction that writes E. The hook raises the plan record's
@@ -671,14 +672,14 @@ typically 8 to 9.
    `mutation_id_conflict`.
 6. **The actor's own view, corrected in memory:**
    - **Plan.** If the actor's R-W in S is counted and its `basis` differs from
-     their current plan (E `holds`), the corrected R-W and R-D are computed.
+     their current plan (whether E holds), the corrected R-W and R-D are computed.
    - **Status (Free actor).** Where a space record's `status` differs from
      the actor's brief, the unfinished archive or restore is applied to the
      actor's sets (REQ counted-memberships): a restored child shadows its
      parent again, an archived one releases it.
 
    Every later step uses the corrected view.
-7. **Pro holds** for the actor (E `holds`): allow, basis `pro`.
+7. **Pro holds** for the actor (E holds): allow, basis `pro`.
 8. **Free actor: resolve the active space** (REQ active-space). With no valid
    selection and S eligible, S is selected for this action.
 9. **Free actor, and S is not their active space** (an ancestor, a shadowed
@@ -717,7 +718,7 @@ In a work space, a Free member's billable actions are refused once **more than
   ancestor through propagation) are never counted (R26, R27). Pro members are
   not counted.
 - **Join order.** The tuple `(joinedAt, uid)`, everywhere. `joinedAt` is the
-  time the user's direct membership of S was granted (R-W); for a solo space's
+  time the user's membership of S was granted (R-W); for a solo space's
   creator, it is the creation time. Equal times break by `uid`.
 - **Pro actors** are never refused. The cap blocks only the Free members beyond
   the first 9, whoever triggers the activity.
@@ -776,7 +777,7 @@ standup draft, with its mutation ID. It then:
 1. shows the sheet: monthly, yearly, the annual saving, "Not now", and for
    acceptances "switch";
 2. sends the user through the G7 card page, which returns to the same screen;
-3. when E `holds` on its live listener, resubmits the operation once, with
+3. when E holds on its live listener, resubmits the operation once, with
    the same mutation ID.
 
 A failed, abandoned or 3DS-declined checkout leaves the invitation open and the
@@ -968,12 +969,12 @@ exists, the "Keep Pro" button is not shown.
 
 - **First payment** declined or needing 3DS: the subscription is
   `incomplete`, and there is no Pro. G7 saves the card on a setup page and
-  charges off-session, so 3DS happens on Stripe's hosted invoice page: R-C
-  `checkout` shows `action_required`, and **Complete payment** opens it (REQ
+  charges off-session, so 3DS happens on Stripe's hosted invoice page: E
+  `actionInvoiceID` is set, and **Complete payment** opens it (REQ
   pro-entitlement). The refused operation stays kept.
 - **Renewal fails:** `past_due`. Pro holds through the merchant's Stripe retry
-  window (paymentus `stripe-settings` §2). R-C `pro.paymentAction`
-  (`update_card` or `pay_invoice` with the invoice ID) drives the banner.
+  window (paymentus `stripe-settings` §2). E `paymentFailed` and
+  `actionInvoiceID` drive the "Update card" or "Pay invoice" banner.
 - **Recovery:** `active`, and the banner clears.
 - **Stripe gives up:** `ended`.
 
@@ -1151,7 +1152,8 @@ migration. Its exact steps are plan task 8; the spec fixes these invariants:
 
 - **Founder-approved list.** An operator command lists the candidate trees
   (`company` and `team` spaces of no other product); the founder approves them.
-- **Still sources.** While `work.maintenance` is set, Sneat Work's policy names
+- **Still sources.** While `work.maintenance` (host configuration, not a
+  stored record) is set, Sneat Work's policy names
   the approved trees to core (core REQ policy-required-for-marked-spaces).
   Before the first marker is written, core refuses every grant, removal,
   archive, restore and guarded content write in those trees with
@@ -1355,7 +1357,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:counted-memberships
 
 **Scenario:** two departments
-**Given** a Free executive who is a direct member of Engineering, which has other members
+**Given** a Free executive who is a member of Engineering, which has other members
 **When** they accept an invitation to Marketing, Engineering's sibling
 **Then** the response is 403 `pro_required`
 
@@ -1409,7 +1411,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:ancestor-posting
 
 **Scenario:** R24 with Pro
-**Given** Ben holds Pro and is a direct member of Platform under Acme
+**Given** Ben holds Pro and is a member of Platform under Acme
 **When** he adds a retro item at Acme level
 **Then** it is saved with basis `pro`, and Acme has a month record for this month
 
@@ -1418,7 +1420,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:pro-entitlement
 
 **Scenario:** Ben, Pro in two organisations
-**Given** Ben holds Pro and is a direct member of Platform (Acme)
+**Given** Ben holds Pro and is a member of Platform (Acme)
 **When** he accepts Data (Globex) and posts standups in both
 **Then** everything is allowed with basis `pro`, and neither organisation's records reference his subscription
 
@@ -1724,7 +1726,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:home-page-one-read
 
 **Scenario:** a cancelling Pro user
-**Given** a signed-in user holding a cancel-at-period-end Pro subscription, a direct member of two teams in different organisations
+**Given** a signed-in user holding a cancel-at-period-end Pro subscription, a member of two teams in different organisations
 **When** the sneat.work home page renders cold
 **Then** the spaces list rendered from exactly 1 read and the plan labels from exactly 2 more by ID, including rules reads; the page shows "Pro until {date}" and both teams; and no team is shown as "Paused"
 
@@ -1778,7 +1780,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:counted-memberships
 
 **Scenario:** R27 when the sub-team goes
-**Given** Ana is Free and a direct member of Engineering and of Backend under it, both with other members, so her counted is [Backend] and shadowed is [Engineering]
+**Given** Ana is Free and a member of Engineering and of Backend under it, both with other members, so her counted is [Backend] and shadowed is [Engineering]
 **When** she leaves Backend, and separately (in a copy of the fixture) Backend is archived; then she accepts an invitation to Marketing, Engineering's sibling
 **Then** in both cases her counted becomes [Engineering] in the same transaction, Engineering's R-D counts her and her R-W is counted, and the Marketing acceptance is refused with `pro_required`
 
@@ -2059,7 +2061,8 @@ in the plan.
   count only users whose active space it is. That frees her place, but a
   member's change of active space would then reshuffle who may post.
 - **OQ-27, whether a solo or archived descendant shadows its parent (R22 with
-  R27).** Recommendation: no. Only a descendant that itself could count (not
+  R27).** Unchanged by R35, which changed only how memberships are stored.
+  Recommendation: no. Only a descendant that itself could count (not
   solo, not archived) shadows an ancestor.
   - Example: Ana, an executive counted in Engineering, creates a solo
     "Backend-Setup" under it. Engineering stays her team, and her standups

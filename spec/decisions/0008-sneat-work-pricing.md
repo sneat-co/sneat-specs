@@ -53,9 +53,10 @@ The specification is the
 | Billable work (standups, retros, lists, tasks) | only in the one active space (R26) | everywhere they are a member, parents included (R24) | everywhere in covered spaces |
 | Counts toward a space's 9-Free-member cap | yes: the first 9 by join order keep working (R23) | no, and never refused | no cap in covered spaces |
 
-- **Free is one team (R21, R27).** Only a user's lowest direct work-space
-  memberships count. Inherited memberships, and direct memberships of an
-  ancestor of another of their spaces, never count. Joining a second team
+- **Free is one team (R21, R27).** Only a user's lowest work-space
+  memberships count. A membership of an ancestor of another of their
+  memberships never counts; that includes the ancestors a team member is
+  propagated into (R35), until they leave the team. Joining a second team
   that has other members needs Pro. The check runs when a membership is
   granted. Invitations are never blocked; the check runs at acceptance.
 - **Setup spaces are free (R22).** A space whose only direct member is the
@@ -204,8 +205,10 @@ whether a product targets businesses or consumers."
 - **Business.** The brief listed "Additional paid tiers" as a non-goal. The
   founder introduced Business himself (R6), so it is not a silent addition.
 - **Counting.** The brief counted direct leaf-team memberships. It still does,
-  stated precisely by R27: the user's lowest direct memberships, with spaces
-  reached by propagation and setup spaces (R22) excluded.
+  stated precisely by R27: the user's lowest memberships, with setup spaces
+  (R22) excluded. Propagated ancestor memberships are ordinary memberships
+  (R35); they never count while the user is in a team below them, and an
+  ancestor can count again after the user leaves that team.
 
 ## Rationale
 
@@ -324,6 +327,7 @@ None observed yet.
 
 - [`sneat-work-plans`](../features/sneat-work-plans/README.md) (this repo): implements this decision.
 - `space-hierarchy-and-admission` (sneat-core-modules): nesting, upward membership, child counters, brief status sync and the admission port, the prerequisites.
+- `subscription-entitlements` (paymentus): the generic entitlement record Pro is read from (R32), a phase 1 prerequisite.
 - `metered-billing` and `buyer-business-billing` (paymentus): the phase 2 prerequisites.
 - `advertised-prices-include-vat` (backstage rule): the fleet VAT principle.
 
