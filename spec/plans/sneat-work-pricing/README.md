@@ -664,19 +664,23 @@ Build paymentus `space-products` (R32):
   record in their transaction (+1 read), so a start and a space deletion
   serialize (tests: both commit orders); the support allocation writes a
   payer-less `pending` that blocks deletion until its first fact, or until
-  the command clears it on Stripe's confirmed create failure; a rerun looks
-  the subscription up with `FindSubscription` before creating (tests: a
-  deletion at each of the command's pauses; a rerun after a lost create
-  response, past the idempotency window, binds the existing subscription;
-  a rerun after a confirmed failure, its cleanup and the space's deletion
-  stops without creating; a rerun takes no customer and derives it from
-  `pending.payerSpaceID` (tests: a crash before the first create, rerun,
-  creates under the original customer only; after the idempotency window,
-  with the first create's response lost and its fact delayed, the rerun
-  binds the existing subscription, with a G7 scope that differs from the
-  entitlement space ID, and Stripe sees exactly one create; two products
-  with the same ref recover only their own record; an unresolvable payer
-  space or G7 configuration stops before creating); a rerun after its first `incomplete` fact sees
+  the support task clears it on Stripe's confirmed create failure; the
+  command binds the customer ID, account, mode, G7 scope, space, product
+  and ref in one support task's payload, enqueued in the allocation's
+  transaction, and every create attempt is that task's, using only its
+  payload, after a `FindSubscription` lookup (tests, one Stripe fake
+  counting creates: a deletion at each of the task's pauses; a crash
+  before the first create, retried, creates under the bound customer only;
+  after the idempotency window, with the first create's response lost and
+  its fact delayed, the retry binds the existing subscription, with a G7
+  scope that differs from the entitlement space ID, and Stripe sees
+  exactly one create; the host's scope or the payer's customer resolution
+  changed between attempts: no second create, the scope change alerts and
+  stops; two products with the same ref act only on their own record; a
+  task whose ref tuple matches an open customer checkout's `pending` (with
+  a payer) creates nothing; a
+  retry after a confirmed failure, its cleanup and the space's deletion
+  stops without creating; a retry after the first `incomplete` fact sees
   `plan.ref` and creates nothing, and a fresh allocation is refused while
   the plan is `incomplete` or holds); fact application reads the
   entitlement space and skips a deleted one (test: a delayed fact, ended
