@@ -388,7 +388,8 @@ correction, REQ billable-gate), so an archive whose fan-out has not reached
 the user is seen. The rank check runs on T's Free-member index corrected in
 memory for the user's current plan and status, as the gate's actor
 correction does, so a user whose Pro lapsed before `WorkPlanSync` reached T
-keeps their place. Then, in order:
+keeps their place; the gate's unconverged-rank rule applies, answering
+`work_converging` without using the month's change. Then, in order:
 
 - T equal to the current valid `activeSpaceID`, or a user whose E holds, is a
   no-op: nothing is written and the monthly change is not used.
@@ -798,6 +799,14 @@ typically 1 to 2, more for a user who lapsed from Pro with many teams.
      counted but the stored R-W is not, the actor is added to S's
      `freeMembers` in memory, by the delta rule, before the active-space and
      first-nine steps.
+   - **Unconverged rank.** Other members of S may be missing from its
+     `freeMembers` for the same reason (a restore whose fan-out has not
+     reached them), so a rank computed after a status or stored-state
+     addition is not trusted when S has more than nine members: the action
+     is refused with `work_converging` (503, retry shortly) until the
+     fan-out reaches the actor. With nine members or fewer, the actor is in
+     the first nine whatever the order. A plan correction alone (a lapse)
+     needs no such check: its place is the actor's own join time (R28).
 
    Every later step uses the corrected view.
 7. **Pro holds** for the actor (E holds): allow, basis `pro`.
@@ -814,8 +823,8 @@ typically 1 to 2, more for a user who lapsed from Pro with many teams.
 **Errors are typed and carry their HTTP status** through core's port (core REQ
 write-gate-port): missing mutation ID 400;
 `pro_required`, `free_member_cap`, `space_archived` and
-`operation_unclassified` 403; `work_maintenance`, `work_state_missing` and
-`write_gate_unavailable` 503.
+`operation_unclassified` 403; `work_maintenance`, `work_state_missing`,
+`work_converging` and `write_gate_unavailable` 503.
 
 **On a replay** (the worker reports that every item it would create already
 exists, that the item it would delete is already absent, or that its update
@@ -1107,8 +1116,9 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   retention, so a row cannot expire unnoticed even if forwarding fails).
 
   - **A dead-letter incident.** The operator pulls its messages from the
-    replay subscription and records each row's `action_id` and UTC month,
-    from its `occurred_at`, before replaying and acknowledging it. It holds
+    replay subscription, records each row's `action_id` and UTC month, from
+    its `occurred_at`, republishes it to the main topic, and acknowledges it
+    once Pub/Sub accepts the republish. It holds
     a month while one of its rows from that month is not confirmed in the
     base table by `action_id` **and** that month (a row of the same action
     from another month does not count). Once its messages are replayed and
@@ -2377,8 +2387,17 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 **Scenario:** superseded chains
 **Given** the same five members, with fan-out batches of 2
-**When** (1) Backend, archived, is restored, and renamed while active after the restore's first batch; and (2) separately, Backend is archived, an admin regrants Ana a role in Engineering before the fan-out reaches her (her grant converges her Backend R-W to uncounted and her Engineering R-W to counted), Backend is restored before either fan-out reaches her, and she posts in Backend and changes her active space to Backend before the fan-out resumes
-**Then** in (2), after the regrant her Backend R-W is uncounted and her Engineering R-W counted; her post and her settings change are allowed with her original join-order place; and in both cases, once the last chain finishes, both R-D records hold exactly the counts and `freeMembers` of Backend's final status
+**When** (1) Backend, archived, is restored, and renamed while active after the restore's first batch; and (2) separately, Backend is archived, an admin regrants Ana a role in Engineering before the fan-out reaches her (her grant converges her Backend R-W to uncounted and her Engineering R-W to counted), Backend is restored before either fan-out reaches her, and, from that same paused state, once she posts in Backend and once (independently) she changes her active space to Backend in settings
+**Then** in (2), after the regrant her Backend R-W is uncounted and her Engineering R-W counted; the post is allowed, and the settings change writes `activeSpaceID` = Backend and `activeSpaceChangedMonth`, both with her original join-order place (Backend has five members); and in both cases, once the last chain finishes, both R-D records hold exactly the counts and `freeMembers` of Backend's final status
+
+### AC: restore-rank-not-trusted-before-fanout
+
+**Requirements:** sneat-work-plans#req:billable-gate, sneat-work-plans#req:free-member-cap
+
+**Scenario:** a large team restored
+**Given** TeamA has 12 Free members, none in another team; it was archived and the archive's fan-out finished, so its `freeMembers` is empty
+**When** it is restored, and before the first restore batch its tenth member by join order posts
+**Then** the post is refused with `work_converging` and nothing is written; once the fan-out reaches them the tenth member's post is refused with `free_member_cap` and the ninth's is allowed
 
 ### AC: active-space-settings-change
 

@@ -230,7 +230,7 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 ### Task 6: Sneat Work backend: policy, gate, activity and limits
 
 **Id:** task-6
-**Verifies:** sneat-work-plans#ac:join-order-kept-on-regrant, sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:activity-commits-with-action, sneat-work-plans#ac:sub-team-replaces-parent, sneat-work-plans#ac:active-space-settings-change, sneat-work-plans#ac:archive-child-exact-counts
+**Verifies:** sneat-work-plans#ac:restore-rank-not-trusted-before-fanout, sneat-work-plans#ac:join-order-kept-on-regrant, sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:activity-commits-with-action, sneat-work-plans#ac:sub-team-replaces-parent, sneat-work-plans#ac:active-space-settings-change, sneat-work-plans#ac:archive-child-exact-counts
 **Depends-On:** 2, 3, 4, 22
 **Status:** planning
 
@@ -727,8 +727,8 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   incident holds M (feature REQ monthly-activity: incidents from dead-letter
   alerts, each holding the UTC months of its rows until each row is
   confirmed by `action_id` and month, and from a primary backlog older than
-  1 day, holding the months from its oldest message's publish time `t0`
-  until it drains, closing only if drained before `t0` plus 7 days), and the
+  1 day, holding the months from that of its oldest message's publish time
+  `t0` minus 5 minutes until it drains, closing only if drained before `t0` plus 7 days), and the
   replay subscription has no unacknowledged message, leased ones included,
   else `incomplete`; a month in
   `activeMonths` is confirmed however old; an absent month is a phantom
@@ -746,9 +746,12 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   project, with the topic, the BigQuery subscription with
   `--use-table-schema`, a dead-letter topic (message retention 31 days)
   with an alert and a replay subscription on it, provisioned before
-  forwarding is enabled; the operator pulls, republishes to the main topic,
-  confirms the row in BigQuery by `action_id` and its UTC month, and only then acknowledges and
-  resolves the alert (rehearsed on staging with an early-month row); and
+  forwarding is enabled; the operator pulls, records the row's `action_id`
+  and UTC month in the incident, republishes it to the main topic, and
+  acknowledges it once Pub/Sub accepts the republish; the incident stays
+  open until BigQuery confirms the row by `action_id` and month (rehearsed
+  on staging with an early-month row; test: December closes while a
+  replayed January row's confirmation is still pending); and
   narrow IAM
   (publish on the topic; BigQuery Data Editor on the table only), as
   `aicloud/telemetry/README.md` does;
