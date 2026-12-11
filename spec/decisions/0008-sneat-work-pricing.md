@@ -81,7 +81,8 @@ The specification is the
   - **the last 12 months in which each space was active (R46), and an
     audit of every billable action in BigQuery (R43 to R45, R49), from
     which billing reports are built; counts are computed there. All times
-    are UTC (R48). The storage layout is approved (R50).**
+    are UTC (R48). The storage layout is approved (R50), with
+    `briefFanout.affectsRank` added by R51.**
 - **Business yearly.** It buys space places in advance at 10 months' price, and
   active spaces beyond them are billed monthly (R10).
 - **Launch order.** Free and Personal Pro launch first. Business follows when
@@ -245,6 +246,21 @@ are marked, and a later ruling wins.
     review, the extension ID `work`, the BigQuery table
     `sneat_work.billable_actions` fed through Pub/Sub with a direct-write
     failover and kept 24 months by partition expiry, and all times in UTC.
+51. On the short `work_converging` answer during a rename's brief update
+    (2026-12-11): "Add the flag (Recommended)". `spaces/{S}.briefFanout`
+    gains a boolean, `affectsRank`: an archive or a restore sets it true; a
+    rename, which cannot change anyone's place, sets it false, and the
+    first-nine step never answers `work_converging` for such a run. An
+    approved layout change.
+52. On a parent's Free-member list while a child's archive or restore is
+    converging (2026-12-11): "Accept it (Recommended)". A known limit, with
+    no marker on the parent: it lasts a few seconds, is rare, and its worst
+    case is one extra Free post.
+53. On deleting a space with an active plan or an open checkout
+    (2026-12-11): "Refuse until cancelled (Recommended)". Paymentus refuses
+    the deletion while a product record holds, has a `pending` checkout, or
+    has an `incomplete` plan, with a clear message such as "Cancel the
+    Business plan first".
 
 Two founder questions were answered by the coordinator, not ruled
 (2026-12-11):

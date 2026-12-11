@@ -43,7 +43,7 @@ This feature specifies:
   its price contract.
 
 Paymentus does all the money. The rulings are in
-[decision 0008](../../decisions/0008-sneat-work-pricing.md) (R1 to R50). The
+[decision 0008](../../decisions/0008-sneat-work-pricing.md) (R1 to R53). The
 platform prerequisite is sneat-core-modules `space-hierarchy-and-admission`.
 Umbrella: [sneat-co/backstage#898](https://github.com/sneat-co/backstage/issues/898).
 
@@ -805,19 +805,23 @@ typically 1 to 2, more for a user who lapsed from Pro with many teams.
    - **Unconverged rank.** Other members of S may be missing from its
      `freeMembers` (a restore whose fan-out has not reached them), so when S
      has more than nine members, a Free actor's rank is not trusted (a) after
-     a status or stored-state addition, or (b) while S's own fan-out is in
-     progress (core `briefFanout` set on the loaded space record, from the
-     transition's commit until the chain finishes), even for an actor the
-     chain has already converged. Every brief change sets `briefFanout`, a
-     rename's included, so a rename of a team above nine members also
-     delays its Free members' first-nine check for the chain's few seconds
-     to minutes; telling a rename apart needs a flag on `briefFanout`, a
-     layout change held for the founder. Only the first-nine step (10) uses this:
+     a status or stored-state addition, or (b) while S's own archive or
+     restore fan-out is in progress (core `briefFanout` set with
+     `affectsRank` true on the loaded space record, from the transition's
+     commit until the chain finishes), even for an actor the chain has
+     already converged. A rename's run sets `affectsRank` false (R51), so it
+     never triggers this. Only the first-nine step (10) uses this:
      where the rank would decide, it answers `work_converging` (503, retry
      shortly) until the fan-out finishes. A refusal on other grounds
      (`pro_required`) is not delayed by it. With nine members or fewer, the actor is in
      the first nine whatever the order. A plan correction alone (a lapse)
      needs no such check: its place is the actor's own join time (R28).
+
+   **Known limit (R52).** While a child's archive or restore is converging,
+   its parent's `freeMembers` can be partial, so a Free member of the
+   parent may briefly rank inside the first nine. The founder accepted it:
+   it lasts seconds, is rare, and the worst case is one extra Free post.
+   There is no marker on the parent.
 
    Every later step uses the corrected view.
 7. **Pro holds** for the actor (E holds): allow, basis `pro`.
@@ -1163,7 +1167,9 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   oldest month, which means it may have been dropped: then it is
   `unverifiable`. A candidate whose R-D no longer exists (the space was
   deleted) is `unverifiable` too. `unverifiable` is never billed
-  automatically; the audit rows stay for 24 months.
+  automatically; the audit rows stay for 24 months. Resolving deleted
+  spaces is phase 2 work
+  ([sneat-co/backstage#912](https://github.com/sneat-co/backstage/issues/912)).
 - **A retry across midnight.** A December attempt that wrote its row and
   failed to commit, retried and committed in January, leaves rows in both
   months, so each month's report counts the action. (A December action that
@@ -1216,7 +1222,8 @@ every retry, and refused with 400 when missing.
   exactly as the original request arriving late would; likewise a retried
   create whose item another user deleted in between creates it again. No
   module has version preconditions today, and adding them is out of scope
-  (held for the founder). A retried delete of an absent item is a replay.
+  (tracked in
+  [sneat-co/backstage#911](https://github.com/sneat-co/backstage/issues/911)). A retried delete of an absent item is a replay.
 
 The modules' current ID generation and the change each needs are in plan
 task 7.
@@ -1321,6 +1328,30 @@ proposed for approval.
   - `metered-billing`: Carbon 1, 2 and 8; Astra 4, 5 and 6; the metering half
     of Astra 17;
   - `buyer-business-billing`: Carbon 2 and Astra 7.
+- **A space deleted before its month's report**
+  ([sneat-co/backstage#912](https://github.com/sneat-co/backstage/issues/912)).
+  Its R-D is gone, so its months are `unverifiable` and never billed:
+  revenue leakage once Business is sold. Resolved in phase 2 (plan task 16).
+- **The audit delivery-incident procedure**
+  ([sneat-co/backstage#910](https://github.com/sneat-co/backstage/issues/910)).
+  The close rules for a month's report are specified (REQ monthly-activity);
+  the operator runbook and its automation are built and rehearsed with phase 2
+  billing.
+
+### Known issues (tracked, outside this review)
+
+- **Retried updates and deleted items**
+  ([sneat-co/backstage#911](https://github.com/sneat-co/backstage/issues/911)).
+  Updates are last-writer-wins, so a retried update whose first attempt
+  committed can overwrite an edit made in between, and a retried create can
+  recreate an item deleted in between. Fixing it needs version preconditions,
+  outside the pricing work.
+- **Checkout restart and expiry races**
+  ([sneat-co/backstage#909](https://github.com/sneat-co/backstage/issues/909)).
+  The interleavings beyond those paymentus `space-products` REQ checkout
+  already specifies are checked against the code in plan task 21.
+- **A parent's first nine during a child's fan-out (R52)**, accepted: see
+  REQ billable-gate, step 6.
 
 ### Lifecycle
 
@@ -1592,6 +1623,7 @@ me details first"; backstage rule `storage-layout-needs-human-approval`),
 including the extension ID `work` (the `sneat-go-core/firestorepolicy`
 registry has `team` and gets `work`, plan task 4), the BigQuery audit with
 its direct-write failover and 24-month retention, and all times in UTC.
+R51 ("Add the flag (Recommended)") adds core's `briefFanout.affectsRank`.
 Phase 2 fields are approved separately with plan task 16. A change to any
 record here needs a new approval.
 
@@ -1658,7 +1690,7 @@ task 1); phase 2 fields are approved with plan task 16.
 | ID | Path | Fields (example) | Written by | Read by |
 |---|---|---|---|---|
 | E | `spaces/{personalSpaceID}/ext/paymentus/products/swork_pro` | Paymentus's record (paymentus `space-products`) | Paymentus only | gate, policy, `WorkPlanSync`, home page labels |
-| R-C | `users/{uid}/ext/work` | `{entitlementSpaceID:"p_ana", activeSpaceID:"s_backend", activeSpaceChangedMonth:"2026-12", soloSpaceIDs:["s_draft"], sync:{rev:7, at}, syncedRev:7}` | policy, gate (selection), entitlement-changed hook (`sync.rev`, the lapse reset), `WorkPlanSync` (`syncedRev`), settings, cutover | home page labels, policy, gate, `WorkPlanSync` |
+| R-C | `users/{uid}/ext/work` | `{entitlementSpaceID:"p_ana", activeSpaceID:"s_backend", activeSpaceChangedMonth:"2026-12", soloSpaceIDs:["s_draft"], sync:{rev:7, at, afterSpaceID:""}, syncedRev:7}` (`sync.afterSpaceID`: `WorkPlanSync`'s keyset cursor, `""` when no walk is under way) | policy, gate (selection), entitlement-changed hook (`sync.rev`, the lapse reset), `WorkPlanSync` (`syncedRev`), settings, cutover | home page labels, policy, gate, `WorkPlanSync` |
 | R-D | `spaces/{S}/ext/work` | `{counts:{free:10, pro:3}, freeMembers:{u_ana:t1, u_ben:t2, …}, activeMonths:["2026-11","2026-12"]}` | policy (including at creation), gate, `WorkPlanSync`, cutover, `work` cleanup (delete) | gate, policy, the billing report's confirmation |
 | Audit (BigQuery, not Firestore) | `sneat_work.billable_actions`, view `billable_actions_dedup` (adds the computed `month`) | `{action_id, occurred_at:"2026-12-11T09:30:00Z", space_id:"s_backend", root_space_id:"s_acme", user_id:"u_ana", operation:"standup.add", kind:"standup", basis:"free"}`; no stored month | the gate's `ApplyWrite`, before the commit, through Pub/Sub, or a direct BigQuery write on failover | reports, including the billing report |
 | R-W | `spaces/{S}/ext/work/workUsers/{uid}` | `{joinedAt, counted:true, basis:"free"}`. One per work-space membership, propagated ones included. `basis` is meaningful only while `counted`. | policy, `WorkPlanSync`, gate (actor correction), cutover | gate, policy |
@@ -1674,8 +1706,10 @@ task 1); phase 2 fields are approved with plan task 16.
 - R-C `coveredSpaceIDs`.
 
 **Client access** (rules, plan task 5): R-C is readable by its own user;
-E as paymentus `space-products` states; R-D and R-W deny every client read
-and write, so no teammate can see who holds Personal Pro.
+E as paymentus `space-products` states; R-D and R-W are readable and
+writable by no client: the generic member grants on space extensions exclude
+`work` (a Firestore deny rule cannot override a grant), so no teammate can
+see who holds Personal Pro.
 
 **Indexes and exemptions** (deployed by plan task 5):
 
@@ -2424,7 +2458,12 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** a large team restored
 **Given** TeamA has 12 Free members, none in another team; it was archived and the archive's fan-out finished, so its `freeMembers` is empty
 **When** it is restored, and its tenth member by join order posts (i) before the first restore batch and (ii) after a batch that converged the tenth member but not yet the first nine (user IDs sort differently from join order)
-**Then** both posts, and the same member's settings change to TeamA, are refused with `work_converging`, writing nothing; once the fan-out finishes the tenth member's post is refused with `free_member_cap` and the ninth's is allowed
+**Then** both posts are refused with `work_converging`, writing nothing; a settings change to TeamA is refused with `work_converging` in (i), where TeamA is not yet selected and the rank decides, and is a no-op in (ii) if TeamA is already selected, neither using the month's change; once the fan-out finishes the tenth member's post is refused with `free_member_cap` and the ninth's is allowed
+
+**Scenario:** a rename's run (R51)
+**Given** TeamA, active, has 12 Free members and converged counts
+**When** an admin renames it and, while its fan-out runs (`briefFanout.affectsRank` false), the ninth and tenth members post
+**Then** no post gets `work_converging`: the ninth is allowed and the tenth refused with `free_member_cap`
 
 ### AC: active-space-settings-change
 

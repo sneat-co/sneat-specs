@@ -219,12 +219,17 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
   otherwise a member of the entitlement space, with one rules
   `get` (Sneat App, and a record holding only a failed `lastCheckout`); an
   absent E is not readable without that check; no client writes to either.
-  R-D (`spaces/{S}/ext/work`) and R-W (`spaces/{S}/ext/work/**`) deny every
-  client read and write, overriding any generic member rule on `ext`, so no
+  R-D (`spaces/{S}/ext/work`) and R-W (`spaces/{S}/ext/work/**`) are never
+  client-readable or writable. Firestore allows a request when **any**
+  matching rule allows it, so a deny rule cannot override a grant: the
+  generic space-member grants on `spaces/{S}/ext/{extID}` and its
+  descendants exclude `extID == "work"` instead, and no other rule matches
+  those paths. R-C (`users/{uid}/ext/work`) keeps its owner read. So no
   teammate can see who holds Personal Pro.
   Emulator tests: a pending-only checkout, a payer, a failed first checkout,
-  a non-member refused, an absent E refused to a non-member, and a member's
-  direct read of R-D and R-W refused.
+  a non-member refused, an absent E refused to a non-member, and, against
+  the composed host rules, a member's direct read of R-D and of R-W refused
+  while the owner's read of their own R-C is allowed.
 - **Indexes.** `parentSpaceID` and `ancestorSpaceIDs` on spaces; the
   no Work index: every Work record is read by ID.
 - **Exemptions.** `fieldOverrides`: collection group `ext`, field path
@@ -457,7 +462,8 @@ The exact window (feature REQ cutover states its invariants):
 - **`WorkPlanSync` protocol** (feature REQ concurrency-and-convergence states
   the invariants):
   - walks every work-space brief of the user in `spaceID` order with a
-    keyset cursor on R-C, at most 200 spaces per transaction, and by the
+    keyset cursor on R-C (`sync.afterSpaceID`, inside the approved `sync`
+    map; `""` when idle), at most 200 spaces per transaction, and by the
     delta rule corrects only the `basis` of R-Ws with `counted` true, with
     R-D and the Free-member index; it never changes `counted`;
   - guards: a task whose `sync.rev` is above the stored one retries until it
@@ -570,7 +576,11 @@ approved with the phase 2 storage fields, build:
   window in UTC (R48): R-D `reported.month`, invoicing month M in M+1, and
   Paymentus metering periods;
 - the company checkout;
-- the Business pricing on the page.
+- the Business pricing on the page;
+- a decision and fix for a space deleted before its month's report
+  ([sneat-co/backstage#912](https://github.com/sneat-co/backstage/issues/912));
+- the audit delivery-incident runbook, rehearsed on staging
+  ([sneat-co/backstage#910](https://github.com/sneat-co/backstage/issues/910)).
 
 ### Task 17: Paymentus prerequisite: automatic-tax-on landed and tagged
 
@@ -648,7 +658,11 @@ Build paymentus `space-products` (R32):
   restart from `incomplete`: a subscription Stripe shows `canceled` or
   `incomplete_expired` allows a fresh checkout at once (test: the buyer gets
   the next `ref` before the delayed webhook); one Stripe shows `incomplete`
-  is cancelled only after its first invoice is confirmed void; one Stripe
+  is cancelled only after its first invoice is confirmed void, voided
+  through the existing `stripesubs/void.go` path so a wallet funding coupon
+  (since paymentus `backend/v0.111.0`) is given back once by the
+  `invoice.voided` handling (`OutcomeVoidedReturned`), never by a separate
+  refund (test: a funded first invoice); one Stripe
   shows holding, or whose void fails, is never cancelled and the start
   answers `processing`; the final transaction re-applies the ordered cases
   (tests: payment between the read and the void; a restart that stopped
@@ -674,14 +688,18 @@ Build paymentus `space-products` (R32):
 - a bounded `SpaceDataCleanupParticipant` for `paymentus`, required with
   `RequireSpaceDataCleanup("paymentus")` (paymentus REQ space-deletion): it
   reads the registered products' records by ID (no query), refuses the
-  deletion while any record holds or has a `pending`, and otherwise deletes
-  them with the space, so `ext/paymentus` records are never orphaned;
+  deletion while any record holds, has a `pending` or has an `incomplete`
+  plan, and otherwise deletes them with the space, so `ext/paymentus`
+  records are never orphaned;
 - the entitlement-changed hook for products, called in every transaction
   that creates or changes E, the support command's allocation included
   (paymentus AC change-hook-on-every-write).
 
 Sneat App adopts the same record in place of its R1; DataTug migrates later.
-Tests: the feature's ACs, in the emulator and Stripe TEST.
+Tests: the feature's ACs, in the emulator and Stripe TEST. This task also
+verifies paymentus `space-products` AC space-deletion-guarded, among that
+feature's ACs (a plan's `Verifies` field can name only this repository's
+source feature, so the cross-repository link is stated here).
 
 ### Task 22: Core prerequisite: brief-fanout-batched
 
@@ -709,7 +727,9 @@ reviewed as code:
 - guards: a task acts only once the space shows its revision (retrying until
   5 minutes old, never finishing early); a newer revision stops it; a cursor
   ahead of the task's means the batch already committed, and it stops; the
-  brief-change commit sets `briefFanout` with an empty cursor, so a cleared
+  brief-change commit sets `briefFanout` with an empty cursor and
+  `affectsRank` (true for archive and restore, false for a rename, R51;
+  test: a rename of a 12-member team never yields `work_converging`), so a cleared
   `briefFanout` at the task's own revision means the chain finished, and
   the task writes nothing (test: the final batch redelivered writes
   nothing);
