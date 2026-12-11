@@ -204,7 +204,8 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 - **Rules.** No inherited-access rule: propagated members are ordinary
   members (R35). R-C readable by the `uid` in its path; E readable by its
   `plan.payerUserID` or `pending.payerUserID` (read with defaults), with no
-  rules `get`; otherwise a member of the entitlement space, with one rules
+  rules `get`, guarding each map against `null` as well as absence;
+  otherwise a member of the entitlement space, with one rules
   `get` (Sneat App, and a record holding only a failed `lastCheckout`); an
   absent E is not readable without that check; no client writes to either.
   Emulator tests: a pending-only checkout, a payer, a failed first checkout,
@@ -218,7 +219,7 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 ### Task 6: Sneat Work backend: policy, gate, activity and limits
 
 **Id:** task-6
-**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:activity-commits-with-action
+**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:activity-commits-with-action, sneat-work-plans#ac:sub-team-replaces-parent
 **Depends-On:** 2, 3, 4, 22
 **Status:** planning
 
@@ -241,6 +242,10 @@ In `sneat-work/backend` (R29), build:
   `entitlementSpaceID` is empty; then, for a Free actor, the user record;
   then the space records its briefs name. Tests measure the Pro path, the
   Free path, and the empty-pointer path separately.
+- **The delta rule** (feature REQ concurrency-and-convergence) in every
+  writer of R-W and R-D, with a property test over random sequences of
+  grants, removals, archives, restores, plan changes and syncs: R-D always
+  equals the sum over counted R-Ws.
 - **Status correction.** Where a space record's `status` differs from a
   brief, decide on the corrected view, in memory only; neither a grant nor
   the gate writes the brief's `status`. An allowed grant writes the R-W and
@@ -321,6 +326,8 @@ restore sequences.
     prefix are two lists.
   - movie watch (`movie_watch.go:60`): server-side `random.ID(12)`. Fix:
     derive.
+  - derivation and replay by ID apply only with a mutation ID; requests
+    without one (outside work spaces) keep today's random or client IDs;
   - toggles (scrum `thumb_up_task`, retro `vote_item`): write the actor's own
     state as an absolute value, keyed by the actor (set or unset the actor's
     ID in the voters, never a blind `+1`), so a retry changes nothing.
@@ -408,9 +415,10 @@ The exact window (feature REQ cutover states its invariants):
   AC shared-list-non-member), and a renewal that enqueues nothing.
 - **`WorkPlanSync` protocol** (feature REQ concurrency-and-convergence states
   the invariants):
-  - walks the user's counted spaces in `spaceID` order with a keyset cursor
-    on R-C, at most 200 spaces per transaction, correcting R-W, R-D and the
-    Free-member index;
+  - walks every work-space brief of the user in `spaceID` order with a
+    keyset cursor on R-C, at most 200 spaces per transaction, and by the
+    delta rule corrects only the `basis` of R-Ws with `counted` true, with
+    R-D and the Free-member index; it never changes `counted`;
   - guards: a task whose `sync.rev` is above the stored one retries until it
     is 5 minutes old (past the 270-second transaction limit), never finishing
     early; a lower one stops; a task whose cursor is behind the stored one
@@ -661,12 +669,11 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
 - the billing report query: a half-open UTC range on `occurred_at` over the
   base table (pruned), repeats removed after the filter, each candidate
   space-month confirmed against R-D `activeMonths` (1 read per candidate
-  space); the report runs on or after the 2nd of M+1, only when the
+  space, read in chunked `GetMulti` calls of up to 500); the report runs on or after the 2nd of M+1, only when the
   subscription is drained to the cutoff (end of M plus 5 minutes: no
   undelivered message, or the oldest published after it) and the dead-letter
-  replay subscription holds no row with `occurred_at` in M, and every
-  dead-letter alert raised since the start of M is resolved with the row
-  confirmed in BigQuery, else `incomplete` (so a dead letter that expired
+  replay subscription is empty, and every dead-letter alert raised since
+  the start of M is resolved with the row confirmed in BigQuery, else `incomplete` (so a dead letter that expired
   unresolved keeps the month open); a month in
   `activeMonths` is confirmed however old; an absent month is a phantom
   unless `activeMonths` is full and the month predates its oldest entry, or

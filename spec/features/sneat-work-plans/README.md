@@ -482,6 +482,17 @@ read-before-write order) are implementation, specified and tested in the plan
   is counted. A membership that stops counting decreases R-D by its
   **recorded** basis. A membership that starts counting (grant, solo→shared,
   shadowed→counted, restore) takes its basis from the user's **current** plan.
+- **One delta rule for every writer** (`Admit`, `Removed`, `StatusChanged`,
+  the gate's correction, `WorkPlanSync`). From the stored `(counted, basis)`
+  of an R-W to the target: if stored `counted`, subtract the stored basis
+  from R-D (and drop the `freeMembers` entry if it was `free`); if target
+  `counted`, add the target basis (and set the entry if `free`). Write only
+  when the pair differs. So a target equal to the stored state changes
+  nothing, and no count is added twice or lost.
+- **`WorkPlanSync` changes only `basis`,** never `counted`: it reads the R-W
+  of every work-space brief of the user (not only those it computes as
+  counted, because briefs can lag) and corrects the basis of each R-W with
+  `counted` true.
 - **A plan change converges every counted space.** Paymentus changes E and,
   in the same transaction, calls Sneat Work's entitlement-changed hook, which
   raises R-C `sync.rev` (REQ pro-entitlement). `WorkPlanSync`
@@ -549,7 +560,7 @@ is unfinished, so the sheet never depends on Pro holding.
 in the transaction that writes E, with the entitlement space ID, the product
 ID, and E before and after (paymentus REQ change-hook). The payer is
 `after.plan.payerUserID`, else `after.pending.payerUserID`, else
-`before.pending.payerUserID`. Only this hook sets `entitlementSpaceID`. It
+`before.pending.payerUserID`, else `before.plan.payerUserID`. Only this hook sets `entitlementSpaceID`. It
 upserts the payer's plan record (R-C): it sets `entitlementSpaceID` to the entitlement
 space, so a user who bought Pro before joining any work space, or who had no
 Personal Space when R-C was created, is found. When whether E holds changes,
@@ -734,7 +745,9 @@ typically 1 to 2, more for a user who lapsed from Pro with many teams.
    - **Status (Free actor).** Where a space record's `status` differs from
      the actor's brief, the unfinished archive or restore is applied to the
      actor's sets (REQ counted-memberships): a restored child shadows its
-     parent again, an archived one releases it.
+     parent again, an archived one releases it. Where this makes S counted
+     for a Free actor, the actor is added to S's `freeMembers` in memory, by
+     the delta rule, before the active-space and first-nine steps.
 
    Every later step uses the corrected view.
 7. **Pro holds** for the actor (E holds): allow, basis `pro`.
@@ -882,8 +895,9 @@ activity, as `YYYY-MM` strings, sorted, newest last; for example
 element. (The founder suggested `months`; `activeMonths` says what it holds.)
 
 - **Write rule.** The gate already reads R-D on every billable action, so
-  this costs no read. If the current UTC month is not the last element, the
-  gate appends it and drops the oldest beyond 12, in the action's own
+  this costs no read. If the current UTC month is not in the list, the gate
+  inserts it in sorted order and drops the oldest beyond 12 (so clock skew
+  between instances at midnight cannot unsort or duplicate it), in the action's own
   transaction (R20): the action and its month commit together or not at
   all. That is 1 write per space per month; every later action that month
   writes nothing to Firestore for activity. It is never written outside the
@@ -1029,9 +1043,10 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   M runs on or after the 2nd of M+1 (UTC), and only when the BigQuery
   subscription is drained up to the cutoff (it has no undelivered message,
   or its oldest undelivered message was published after the cutoff) and
-  the dead-letter replay subscription holds no row whose `occurred_at` is
-  in M, and every dead-letter alert raised since the start of M is resolved
-  with its row confirmed in BigQuery by `action_id`; otherwise it reports
+  the dead-letter replay subscription is empty (no undelivered message:
+  a pulled payload cannot be searched exhaustively), and every dead-letter
+  alert raised since the start of M is resolved with its row confirmed in
+  BigQuery by `action_id`; otherwise it reports
   `incomplete` and is rerun. A dead letter that expired unresolved therefore
   keeps the month open. Direct writes do not
   pass through Pub/Sub and need no check. The operator owns
@@ -1081,6 +1096,11 @@ every retry, and refused with 400 when missing.
   existing item at a derived ID is then a replay, even if someone has edited
   it since, so a retry never creates a second item. The app ships the shared
   function before the cutover.
+- **Only with a mutation ID.** Derivation, `item_id_not_derived` and
+  replay by ID apply only when the request carries a mutation ID. Outside
+  work spaces (families, squads, personal spaces) a request may have none,
+  and the module keeps today's random or client IDs; the derivation
+  function refuses an empty mutation ID.
 - **Replay is decided by the ID alone,** never by comparing content, so a
   genuine retry after someone renamed or edited the item is still a replay.
 - **Updates, moves, reorders and deletes** are last-writer-wins, as today:
@@ -1571,8 +1591,8 @@ apart from document writes.
 | Billable action, Free actor | **+5**: as Pro, plus the user record; **+k** space records (status correction), typically 1 to 2, one per other candidate or archived work-space brief; 4 read rounds. **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or retried | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
 | Pro fact (Paymentus) | Paymentus: E and its own; the hook: R-C (**+1**) | Paymentus: E; the hook: R-C (**+1**) | 1 `WorkPlanSync` |
-| `WorkPlanSync` batch of 200 spaces | **403**: R-C, the user, E, and each space's R-W and R-D | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
-| Archive or restore (core fan-out) | per member: R-C, E and the R-W and R-D of each space whose counted state changes | per member: R-W and R-D of each changed space; R-C when the active space changes | core's chain |
+| `WorkPlanSync` batch of 200 spaces | **403**: R-C, the user, E, and the R-W and R-D of each of 200 work-space briefs | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
+| Archive or restore (core fan-out) | per member: R-C, E, the member's R-W in S and in each of S's ancestors (the skip check), and the R-D of each space whose counted state changes | per member: R-W and R-D of each changed space; R-C when the active space changes | core's chain |
 | Delete the last member's space | R-D, R-W and the member's R-C | 3 (R-W and R-D deleted; R-C without S in `soloSpaceIDs` or `activeSpaceID`) | 0 |
 | Cutover pass (about 30 spaces, a few hundred users) | per space: its members' user records and contacts, and E per user; the verify pass reads the same again, per run | per space: marker, R-D, one R-W per member; per user: R-C | 0 |
 
@@ -1726,7 +1746,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** squads and families don't count
 **Given** Ana is Free with counted [Backend]
 **When** she joins a Sneat Club squad and a family space and edits lists in both
-**Then** both joins succeed, and the edits are saved with no gate and no activity record
+**Then** both joins succeed, and the edits are saved with no gate and no activity record; two list items created in the family space without a mutation ID get two distinct random IDs, and a client-sent random ID there is accepted
 
 ### AC: admin-actions-unbillable
 
@@ -2137,7 +2157,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** R27 when the sub-team goes
 **Given** Ana is Free and a member of Engineering and of Backend under it, both with other members, so her counted is [Backend] and shadowed is [Engineering]
 **When** she leaves Backend, and separately (in a copy of the fixture) Backend is archived; then she accepts an invitation to Marketing, Engineering's sibling
-**Then** in both cases her counted becomes [Engineering] in the same transaction, Engineering's R-D counts her and her R-W is counted, and the Marketing acceptance is refused with `pro_required`
+**Then** on leaving, her counted becomes [Engineering] in the leave transaction, where Engineering's R-D starts counting her and her R-W is counted; on archiving, the Marketing acceptance is refused with `pro_required` at once, by the in-memory correction, and Engineering's R-D and her R-W change when Backend's archive fan-out reaches her
 
 ### AC: solo-child-keeps-parent
 
