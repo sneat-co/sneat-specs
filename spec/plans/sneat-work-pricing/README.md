@@ -672,9 +672,10 @@ Build paymentus `space-products` (R32):
   a session completed before its deadline with `Ready` delayed past it);
 - the 3DS path through `HostedInvoiceURL` for `actionInvoiceID`;
 - a bounded `SpaceDataCleanupParticipant` for `paymentus`, required with
-  `RequireSpaceDataCleanup("paymentus")`: it reads the registered products'
-  records by ID (no query) and refuses the deletion while any exists, so a
-  space's `ext/paymentus` records are never orphaned;
+  `RequireSpaceDataCleanup("paymentus")` (paymentus REQ space-deletion): it
+  reads the registered products' records by ID (no query), refuses the
+  deletion while any record holds or has a `pending`, and otherwise deletes
+  them with the space, so `ext/paymentus` records are never orphaned;
 - the entitlement-changed hook for products, called in every transaction
   that creates or changes E, the support command's allocation included
   (paymentus AC change-hook-on-every-write).

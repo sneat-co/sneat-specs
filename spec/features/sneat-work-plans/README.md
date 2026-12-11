@@ -808,7 +808,11 @@ typically 1 to 2, more for a user who lapsed from Pro with many teams.
      a status or stored-state addition, or (b) while S's own fan-out is in
      progress (core `briefFanout` set on the loaded space record, from the
      transition's commit until the chain finishes), even for an actor the
-     chain has already converged. Only the first-nine step (10) uses this:
+     chain has already converged. Every brief change sets `briefFanout`, a
+     rename's included, so a rename of a team above nine members also
+     delays its Free members' first-nine check for the chain's few seconds
+     to minutes; telling a rename apart needs a flag on `briefFanout`, a
+     layout change held for the founder. Only the first-nine step (10) uses this:
      where the rank would decide, it answers `work_converging` (503, retry
      shortly) until the fan-out finishes. A refusal on other grounds
      (`pro_required`) is not delayed by it. With nine members or fewer, the actor is in
@@ -1699,6 +1703,7 @@ apart from document writes.
 | Any E write (Paymentus: checkout start, `Ready`, `Refused`, expiry, Fact, reversal) | Paymentus: E and its own; the hook: **0** when neither snapshot names a payer (a support allocation); otherwise R-C (**+1**) when E is new, `payer(after)` is a new non-empty payer, or whether E holds changes; otherwise **0** (a `Refused` or an expiry reads nothing) | Paymentus: E; the hook: R-C (**+1**) when it reads it (the first checkout start sets `entitlementSpaceID`) | 1 `WorkPlanSync` when whether E holds changes |
 | Change the active space (settings) | **+5 to 6**: the user record, R-C, E (when set), T's space record, R-D and the user's R-W in T; **+k** space records (status correction) | **1** (R-C); 0 on a no-op or refusal | 0 |
 | `WorkPlanSync` batch of 200 spaces | **403**: R-C, the user, E, and the R-W and R-D of each of 200 work-space briefs | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
+| Rename (core fan-out) | per member: R-C, E (when set), the member's R-W in S and in each of S's ancestors (the hook's skip check) | **0** when every member already matches; as archive or restore for a member a superseded chain left unconverged | core's chain |
 | Archive or restore (core fan-out) | per member: R-C, E, the member's R-W in S and in each of S's ancestors (the skip check); per batch, once: the R-D of each space whose counted state changes for any member | per member: R-W of each changed space; R-C when the active space changes; per batch, once: the R-D of each changed space (all members' deltas merged) | core's chain |
 | Delete the last member's space | R-D, R-W and the member's R-C | 3 (R-W and R-D deleted; R-C without S in `soloSpaceIDs` or `activeSpaceID`) | 0 |
 | Cutover pass (about 30 spaces, a few hundred users) | per space: its members' user records and contacts, and E per user; the verify pass reads the same again, per run | per space: marker, R-D, one R-W per member; per user: R-C | 0 |
