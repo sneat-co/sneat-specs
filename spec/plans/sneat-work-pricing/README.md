@@ -56,7 +56,7 @@ Task 15 owns this end-to-end test.
 
 1. **Founder approval of storage (task 1)** gates every phase 1 write path, in
    core, Paymentus and Sneat Work: core's space fields, the Paymentus
-   product record E, R-C, R-D, R-E and R-W, the indexes,
+   product record E, R-C, R-D and R-W, the indexes,
    exemptions, and the `work` extension. The founder reviews them in
    the plain-English storage review first (R30). The phase 2 fields (R-D
    `coverage` and `reported`, R-C `coveredSpaceIDs`) are approved with
@@ -99,7 +99,7 @@ Show the founder:
   counters, `briefRev` and fan-out progress, all on space records) and the
   core backfill;
 - the Paymentus product record E (paymentus `space-products`);
-- the feature's phase 1 records R-C, R-D, R-E (the month record) and R-W;
+- the feature's phase 1 records R-C, R-D (with `activeMonths`) and R-W;
 - the BigQuery audit: dataset `sneat_work`, table `billable_actions` and its
   dedup view, the Pub/Sub topic and subscription, and its retention
   (feature OQ-21). This is new infrastructure;
@@ -135,8 +135,8 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
   `write_gate_unavailable`;
 - maintenance refusals for marked spaces and named trees;
 - restore refused under an archived parent; the status fan-out is task 22;
-- the gate's `AfterCommit`, called once after a successful commit and never
-  inside the transaction;
+- an `ApplyWrite` error (including a timed-out external publish) aborts the
+  transaction and returns its typed status;
 - the deferred cleanup outcome;
 - `SwitchTeam` preparing removal and grant against one in-memory view;
 - the Club squads backfill (no `inheritUpward`).
@@ -184,16 +184,14 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
   `plan.payerUserID` or a member of its entitlement space, with no rules
   `get`; no client writes to either.
 - **Indexes.** `parentSpaceID` and `ancestorSpaceIDs` on spaces; the
-  collection group `workMonths` (`month`); the collection-group single-field index on
-  `ext.deletedAt`, for tombstone recovery.
-- **Exemptions.** R-E `userIDs`; R-D `freeMembers.*`. No TTL.
-- **Test.** The `monthly-totals` AC runs against the deployed configuration
-  on staging.
+  no Work index: every Work record is read by ID.
+- **Exemptions.** R-D `freeMembers.*`. No TTL.
+- **Test.** Rules tests in the emulator.
 
 ### Task 6: Sneat Work backend: policy, gate, activity and limits
 
 **Id:** task-6
-**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:archived-space-refuses, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:solo-team-delete, sneat-work-plans#ac:activity-commits-with-action, sneat-work-plans#ac:monthly-totals
+**Verifies:** sneat-work-plans#ac:first-team-free, sneat-work-plans#ac:second-team-needs-pro, sneat-work-plans#ac:setup-spaces-free, sneat-work-plans#ac:setup-space-gets-members, sneat-work-plans#ac:setup-space-solo-again, sneat-work-plans#ac:setup-ancestor-not-counted, sneat-work-plans#ac:solo-child-keeps-parent, sneat-work-plans#ac:parent-counts-again-on-leave, sneat-work-plans#ac:left-child-kept-parent, sneat-work-plans#ac:restore-races-acceptance, sneat-work-plans#ac:restored-child-shadows-parent-at-once, sneat-work-plans#ac:archived-space-refuses, sneat-work-plans#ac:new-space-created-with-state, sneat-work-plans#ac:lazy-upgrade-promotes-next, sneat-work-plans#ac:first-nine-tie-inline, sneat-work-plans#ac:direct-parent-counts-once, sneat-work-plans#ac:siblings-count-twice, sneat-work-plans#ac:invitation-never-blocked, sneat-work-plans#ac:active-space-only, sneat-work-plans#ac:solo-owner-first-standup, sneat-work-plans#ac:pro-posts-in-parent, sneat-work-plans#ac:tenth-free-member-cap, sneat-work-plans#ac:pro-actor-never-capped, sneat-work-plans#ac:pro-members-not-counted, sneat-work-plans#ac:next-in-line-promoted, sneat-work-plans#ac:concurrent-acceptances, sneat-work-plans#ac:archive-join-restore, sneat-work-plans#ac:solo-team-delete, sneat-work-plans#ac:activity-commits-with-action
 **Depends-On:** 2, 3, 4, 22
 **Status:** planning
 
@@ -202,17 +200,16 @@ In `sneat-work/backend` (R29), build:
 - **The admission policy:** the counted set computed from the briefs and R-C
   `soloSpaceIDs`; setup transitions; the active space; R-W; R-D with its
   Free-member index; the status hook; archived-space refusals; creation
-  committing R-D, R-W and R-C with the space; the bounded `work` cleanup
-  participant (core's deferred outcome) with `WorkSpaceCleanup` and tombstone
-  recovery.
+  committing R-D, R-W and R-C with the space; the `work` cleanup
+  participant (deletes R-W and R-D, reports empty).
 - **The billable gate** as a core `WriteGate`: the classification table, the
-  mutation-ID requirement, the month record R-E, the in-memory
+  mutation-ID requirement, R-D `activeMonths`, the in-memory
   actor correction (plan and status), and typed refusals with HTTP status.
 
 **Protocols specified here, reviewed as code:**
 
 - **Read-before-write.** Every policy and gate call reads by ID in its
-  prepare phase (two `GetMulti` calls in the gate: R-C, R-D, R-W, R-E;
+  prepare phase (two `GetMulti` calls in the gate: R-C, R-D, R-W;
   then E, and for a Free actor the user record and space records), and
   writes only in apply.
 - **Status correction.** Where a space record's `status` differs from a
@@ -421,7 +418,7 @@ They prove the phase 2 billing shape: the reverse-charge and exempt totals
 ### Task 16: Phase 2: Business
 
 **Id:** task-16
-**Verifies:** sneat-work-plans#ac:business-two-units, sneat-work-plans#ac:business-covered-not-counted, sneat-work-plans#ac:mid-month-business-purchase, sneat-work-plans#ac:pro-only-activity-billed, sneat-work-plans#ac:home-page-covered-one-read
+**Verifies:** sneat-work-plans#ac:phantom-audit-row-not-billed, sneat-work-plans#ac:business-two-units, sneat-work-plans#ac:business-covered-not-counted, sneat-work-plans#ac:mid-month-business-purchase, sneat-work-plans#ac:pro-only-activity-billed, sneat-work-plans#ac:home-page-covered-one-read
 **Depends-On:** 14, 15
 **Status:** planning
 
@@ -537,14 +534,17 @@ transition's commit is visible.
 ### Task 23: The BigQuery audit of billable actions
 
 **Id:** task-23
-**Verifies:** sneat-work-plans#ac:audit-row-after-commit
+**Verifies:** sneat-work-plans#ac:audit-row-before-commit, sneat-work-plans#ac:monthly-totals
 **Depends-On:** 1, 6
 **Status:** planning
 
 Feature REQ monthly-activity, R43:
 
 - the `AuditSink` interface in `sneat-work/backend`, published from the
-  gate's `AfterCommit`, with a 300 ms bound, logging failures;
+  gate's `ApplyWrite` before the commit (R45), with a 2-second bound; a
+  timeout fails the action with 503 `audit_unavailable`;
+- the billing report query, which confirms each candidate space-month
+  against R-D `activeMonths` (1 read per candidate space);
 - the Pub/Sub adapter in sneat-go, wired like `pkg/modules/aicloud/telemetry.go`
   (wire only);
 - `bigquery.sql` for dataset `sneat_work`, table `billable_actions`
@@ -552,7 +552,9 @@ Feature REQ monthly-activity, R43:
   view `billable_actions_dedup`, applied in the EU region per project, with
   the topic, the BigQuery subscription with `--use-table-schema`, a
   dead-letter topic and narrow IAM, as `aicloud/telemetry/README.md` does;
-- tests: a fake sink for the AC, and 100% statement coverage of the sink
+- tests: a fake sink for the ACs (a rerun transaction function, a client
+  retry, a phantom row, a slow publish), the billing report on staging
+  against the deployed view, and 100% statement coverage of the sink
   package.
 
 ## Open Questions

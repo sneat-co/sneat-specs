@@ -428,8 +428,7 @@ only decides and returns Work's own record updates.
   and plan record; on shared→solo, the remaining member's plan record and R-W;
   the R-D and R-W of every space that becomes counted again. It decreases S's
   counts by the leaver's **recorded** basis. On space deletion, the `work`
-  cleanup participant deletes S's R-W and tombstones S's R-D (REQ
-  archive-and-restore).
+  cleanup participant deletes S's R-W and R-D (REQ archive-and-restore).
 - **`StatusChanged(member)`**, in core's fan-out (core REQ status-hook).
   Archive: S stops being a candidate, and its parent may count again. Restore:
   S is a candidate again, with its basis re-derived; a Free member with more
@@ -527,7 +526,7 @@ start is switched off by configuration until the cutover's verification passes
 
 **Work records are modeless.** Stripe TEST is used only in non-production
 Firebase projects (staging and the emulator). Production sells LIVE only. Each
-environment's Work records (R-C, R-D, R-E and R-W) and its Paymentus product records
+environment's Work records (R-C, R-D and R-W) and its Paymentus product records
 therefore exist once, with no mode
 dimension.
 
@@ -589,7 +588,7 @@ These are unbillable:
 
 The table lives in the canonical limits file. It defines one event,
 `BillableAction{mutationID, spaceID, actorID, operation, kind, at, basis}`, which
-feeds the cap and the month's activity record, and in phase 2 Business usage.
+feeds the cap, the month's activity and the audit, and in phase 2 Business usage.
 
 **Shared resources.** A user who is not a member and edits a list shared into a
 work space performs a billable action in that space. It is allowed only with
@@ -605,8 +604,8 @@ write-gate-port):
 
 - **Every billable operation runs in a guarded transaction**: a `dal4spaceus`
   runner or `RunGuardedWrite`. `PrepareWrite` does the gate's reads and
-  decision before the module's worker runs. `ApplyWrite` records the month's
-  activity after it.
+  decision before the module's worker runs. `ApplyWrite` records the month
+  and publishes the audit row after it.
 - **Classification.** Each module registers every write operation it exposes,
   with its kind: billable `standup`, `retro`, `list` or `task`; or
   `unbillable`. In a work space, an unregistered operation is refused with
@@ -649,15 +648,15 @@ reads happen in `PrepareWrite`, before any write.
 **Reads.** The runner has already read the space, including its `status` and
 `ancestorSpaceIDs`. Then two `GetMulti` calls, both before any write:
 
-1. 4 documents: the actor's plan record (R-C), S's R-D, the actor's R-W in S,
-   and S's month record R-E for the current month;
+1. 3 documents: the actor's plan record (R-C), S's R-D and the actor's R-W
+   in S;
 2. the entitlement E (at R-C's `entitlementSpaceID`). **A Free actor** adds
    the user record (briefs, for the counted set) and the space records of
    their candidate memberships other than S and of their archived briefs
    (typically 1 to 2 documents).
 
-A Pro actor's action reads 5 documents beyond the space; a Free actor's,
-typically 7 to 8.
+A Pro actor's action reads 4 documents beyond the space; a Free actor's,
+typically 6 to 7.
 
 **Then, in order:**
 
@@ -697,7 +696,7 @@ write-gate-port): missing mutation ID 400;
 `write_gate_unavailable` 503.
 
 **On allow** (`ApplyWrite`, after the worker), in the same transaction, the
-gate records the actor in the month record (REQ monthly-activity), the selection
+gate adds the month to R-D `activeMonths` if missing and publishes the audit row (REQ monthly-activity), the selection
 from step 8, and the plan correction from step 6. The status correction is not
 persisted by the gate; the transition's own batch does that.
 
@@ -799,67 +798,71 @@ draft intact.
 
 Sneat Work keeps two records of billable work:
 
-- in Firestore, **which spaces were active in a month, and who made them
-  active** (R42): the atomic record billing depends on;
-- in BigQuery, **an audit row per billable action** (R43), for reports. It is
-  not in Firestore, and nothing in the product reads it.
+- in Firestore, **the months in which a space was active**: R-D
+  `activeMonths` (R46), written atomically with the action;
+- in BigQuery, **an audit row per billable action** (R43), from which the
+  billing report is built (R44). Nothing in the product reads it.
 
-R42 and R43 together replace R20's "audit of billable actions and counters
-per month": counts are computed in BigQuery.
+R42 to R46 replace R20's "audit of billable actions and counters per month":
+counts are computed in BigQuery.
 
-**R-E**, `spaces/{S}/ext/work/workMonths/{YYYY-MM}`:
-`{month, userIDs, firstAt}`. The document existing means S was active that
-month; `userIDs` lists who did billable work in S that month.
+**R-D `activeMonths`** (R46): the last 12 months in which S had billable
+activity, as `YYYY-MM` strings, sorted, newest last; for example
+`["2026-11", "2026-12"]`. It replaces `lastActiveMonth`, which is its last
+element. (The founder suggested `months`; `activeMonths` says what it holds.)
 
-- **Write rule.** The gate reads R-E for the current UTC month by ID. If the
-  actor is in `userIDs`, Sneat Work writes nothing. Otherwise it adds the
-  actor with an array union, creating R-E with `month` and `firstAt` on the
-  space's first action of the month, in the action's own transaction (R20),
-  so the action and its record commit together or not at all. Writing it
-  outside the transaction is not allowed: a committed action could then go
-  unrecorded, and phase 2 bills from this record.
-- **Size.** One user ID (about 30 bytes) per active person: 300 people is
-  about 9 KB. The document limit (1 MiB) is reached at about 30,000 active
-  people in one space in one month; `userIDs` is exempt from indexing, so the
-  40,000 index-entry limit does not apply.
-- **Contention.** Firestore sustains about 1 write per second per document
-  and retries bursts. Only a person's first action of the month in S writes
-  R-E. A 300-member company space where everyone posts between 9:00 and 9:05
-  on the 1st writes R-E 300 times in 5 minutes, about 1 per second: within
-  the limit, with some retries at the peak. The module's own parent document
-  (the scrum or retro document) already takes the same burst, so R-E adds no
-  new hotspot. If measurement shows otherwise (OQ-20), R-E can be split by
-  user into a few documents per month.
-- **Reports.** Active spaces in a month: a collection-group query on
-  `workMonths` where `month` = M. Active people per space and month: the
-  length of `userIDs`. Action counts come from the BigQuery audit; no screen
-  shows them (R40).
+- **Write rule.** The gate already reads R-D on every billable action, so
+  this costs no read. If the current UTC month is not the last element, the
+  gate appends it and drops the oldest beyond 12, in the action's own
+  transaction (R20): the action and its month commit together or not at
+  all. That is 1 write per space per month; every later action that month
+  writes nothing to Firestore for activity. It is never written outside the
+  transaction: a committed action could then leave its month unmarked.
+- **Why 12.** Invoicing month M runs in M+1, so 2 months would do; 12 leave
+  room for late runs and disputes. Older history is in the BigQuery audit.
+- **Size and indexing.** 12 short strings, under 120 bytes; no exemption is
+  needed, and nothing queries it.
+- **Contention.** R-D is written once per month for this, by the month's
+  first action; two first actions at the same moment conflict once, and the
+  retried one finds the month present.
 
-**The BigQuery audit (R43).** Table `sneat_work.billable_actions`, one row
-per allowed billable action: `action_id`, `occurred_at`, `month`,
+**The BigQuery audit (R43 to R45).** Table `sneat_work.billable_actions`, one
+row per allowed billable action: `action_id`, `occurred_at`, `month`,
 `space_id`, `root_space_id`, `user_id`, `operation`, `kind` and `basis`. It
 follows the existing `ai_telemetry.events` pattern (sneat-core-modules
-`aicloud/telemetry`, sneat-go `pkg/modules/aicloud/telemetry.go`):
+`aicloud/telemetry`, sneat-go `pkg/modules/aicloud/telemetry.go`): Pub/Sub
+with a BigQuery subscription (`--use-table-schema`, a dead-letter topic),
+partitioned by day on `occurred_at`, clustered by `space_id` and `user_id`.
 
-- **Delivery.** After the Firestore transaction commits, never inside it (a
-  transaction function can run several times), the gate's `AfterCommit`
-  (core REQ write-gate-port) publishes the row to the Pub/Sub topic
-  `work-billable-actions`, bounded to 300 ms. A Pub/Sub BigQuery subscription
-  (`--use-table-schema`, with a dead-letter topic) writes it to the table. A
-  publish failure is logged and never fails the user's action.
 - **Identity.** `action_id` = `base62(sha256(actorID | mutationID))`, so a
-  retried request publishes the same ID. Pub/Sub delivers at least once, and
-  a retry can publish twice, so reports read the view
-  `billable_actions_dedup`, one row per `action_id`.
-- **Layout.** Partitioned by day on `occurred_at`, clustered by `space_id`
-  and `user_id`. `root_space_id` comes from the space record the runner
-  already read (its first ancestor, or itself); `basis` from the gate's
-  decision; `kind` from the classification.
-- **Loss window.** A crash between the commit and Pub/Sub's acceptance loses
-  that row. That is accepted: billing never depends on the audit, only on
-  R-E and Paymentus. A delayed Cloud Task enqueued before the commit could
-  close the window, but without a Firestore record it cannot tell a
-  committed action from a failed one, so it is not worth it.
+  transaction rerun and a client retry produce the same ID. Every report
+  reads the view `billable_actions_dedup`, one row per `action_id`.
+- **When (R45).** The row is published **before the commit**, inside the
+  transaction function, in the gate's `ApplyWrite` after the worker has run
+  and the gate has allowed the action. Writing it more than once is
+  harmless: nothing is charged per action, and the dedup view removes
+  repeats.
+- **Timeout.** Pub/Sub must accept the row within 2 seconds. If it does not,
+  the action fails with 503 `audit_unavailable`, nothing commits, and the
+  client retries with the same mutation ID. Recommended because the audit
+  must be complete (R44); continuing would lose rows again. The risk is
+  small: Pub/Sub usually accepts in tens of milliseconds, and the BigQuery
+  subscription decouples BigQuery itself, so a slow or unavailable BigQuery
+  never blocks an action; only a Pub/Sub outage does, and rows BigQuery
+  cannot take go to the dead-letter topic.
+- **Phantom rows.** A row can exist for an action that never committed: a
+  crash after the publish, a final transaction failure, or a later error,
+  with no successful retry. Nothing is charged per action, so such a row
+  only adds a stray line to the audit; it cannot make a team billable.
+- **Billing source (R44 to R46).** The BigQuery billing report proposes the
+  active `(space_id, month)` pairs from the dedup view; each is confirmed by
+  reading the space's R-D by ID (1 read per candidate space) and checking
+  `activeMonths`. A pair not in `activeMonths` is a phantom and is not
+  billed. Phase 2 charges the confirmed pairs through Paymentus metering
+  (REQ business-usage-report).
+- **Refused actions** get no row. Logging them with `outcome:"refused"` is
+  not recommended: refusals are already visible in logs and the gate's
+  metrics, and a billing table should hold only billable rows.
 - **Environments.** Each Firebase project has its own dataset and topic, so
   TEST and LIVE never mix.
 
@@ -869,8 +872,8 @@ every retry, and refused with 400 when missing. Modules derive the IDs of the
 items they create from it, `base62(sha256(actorID | mutationID | i))`, cut to
 the module's ID length, where `i` is the item's index in the request. A
 retried create then finds its items already in the parent document and
-changes nothing, and returns the same IDs; the array union on R-E is
-idempotent. The actor is part of the derivation, so two users can never
+changes nothing, and returns the same IDs; the month is already in
+`activeMonths`. The actor is part of the derivation, so two users can never
 collide. Updates are written as absolute values, so a repeat changes nothing.
 The modules' current ID generation and the change each needs are in plan
 task 7.
@@ -935,8 +938,9 @@ gate:
    it has a 60-second delay;
 2. sets `reported` in its transaction.
 
-When the task runs, it re-reads R-E and R-D and reports to Paymentus only if
-the transaction committed (R-E lists the actor and R-D `reported` is set). Otherwise it does nothing. Nothing is lost if the
+When the task runs, it re-reads R-D and reports to Paymentus only if the
+transaction committed (the month is in `activeMonths` and `reported` is
+set). Otherwise it does nothing. Nothing is lost if the
 dispatch or the commit fails: a failed enqueue fails the transaction, and the
 user retries.
 
@@ -1069,27 +1073,10 @@ When Pro stops holding:
   module on the space. listus and meetingus register theirs (plan task 7), each
   reporting core's **deferred** outcome (core REQ last-member-can-close): a
   tombstone in the delete transaction, no query in it, and a delayed unnamed
-  task that deletes the content in batches. Sneat Work's `work` participant:
-  1. **In the delete transaction**, it deletes the member's R-W and sets R-D
-     `deletedAt`, a tombstone. These are 2 writes, whatever the history.
-  2. **Before the commit**, it enqueues an unnamed `WorkSpaceCleanup` task for
-     the space, delayed 5 minutes. A Firestore transaction cannot commit after
-     270 seconds, so the task sees the final outcome:
-     - with the tombstone, it deletes R-E in batches of 450, and
-       R-D last;
-     - with no tombstone, that attempt failed, and it does nothing.
-
-     A retried deletion enqueues one task per attempt. The committed attempt's
-     task does the cleanup, and the others find nothing to do. Deletion is
-     idempotent.
-
-     **Recovery.** Every reader of Work history first lists outstanding
-     tombstones and re-enqueues their cleanup: the monthly report and the
-     operator's `work cleanup` command. They use a collection-group query on
-     `ext` for `deletedAt` (indexed), outside any transaction, and leave
-     tombstoned spaces out of their results. A lost task is therefore replaced
-     the next time anyone reads the history, and no record outlives its
-     space.
+  task that deletes the content in batches. Sneat Work's `work` participant
+  has no history left in Firestore (R46): in the delete transaction it
+  deletes the member's R-W and S's R-D, 2 writes, and reports **empty**. Its
+  audit rows stay in BigQuery.
 
 ### The brief's edge cases (§2)
 
@@ -1262,11 +1249,12 @@ the `sneat-go-core/firestorepolicy` registry has `team` but no `work`.
 - **R28:** no `pendingSync` marker. Round 3's `firstFree` list and
   `PromoteFree` are gone: the first nine are computed from R-D's index.
 - **S1:** no record or key carries a mode.
-- **R42, R43 (superseding R39 to R41):** one record per space and month, R-E
-  `workMonths/{YYYY-MM}` with `userIDs`, and the per-action audit in BigQuery,
-  written by the backend. Gone from Firestore: `workBillableActions` (R-G),
-  the per-person month record R-F, R-G's TTL, and R-D `lastActiveMonth` (R-E
-  existing answers it).
+- **R42 to R46 (superseding R39 to R41):** R-D `activeMonths`, the last 12
+  active months, and the per-action audit in BigQuery, published before the
+  commit; billing confirms BigQuery's candidates against `activeMonths`.
+  Gone from Firestore: `workBillableActions` (R-G), the per-person month
+  record R-F, the month record `workMonths` (R-E), every TTL, R-D
+  `lastActiveMonth` and `deletedAt`, and the `WorkSpaceCleanup` task.
 
 **No new root-level collections (R38).** Every proposed path starts at an
 existing root, `users/{uid}` or `spaces/{S}`, and sits under that document's
@@ -1278,20 +1266,17 @@ subcollections below are nested there.
 extension prefix because a Firestore collection ID is global: indexes,
 exemptions, TTL policies and collection-group queries apply to every
 collection with that ID. A collection is named for its document IDs:
-`workUsers` holds user IDs and `workMonths` holds months. The `work` prefix
-stays because a collection ID is global in Firestore: R-E's collection-group
-query and its `userIDs` exemption apply to every collection with that ID, so
-a plain `months` would reach other products' collections. R-W has neither but
-is prefixed for consistency. Phase 1 records are R-C, R-D, R-E, R-W and the BigQuery audit table (plan
+`workUsers` holds user IDs. It has no collection-group query, exemption or
+TTL; the `work` prefix stays for consistency (R38), so a later index cannot
+reach another product's collection. Phase 1 records are R-C, R-D, R-W and the BigQuery audit table (plan
 task 1); phase 2 fields are approved with plan task 16.
 
 | ID | Path | Fields (example) | Written by | Read by |
 |---|---|---|---|---|
 | E | `spaces/{personalSpaceID}/ext/paymentus/products/swork_pro` | Paymentus's record (paymentus `space-products`) | Paymentus only | gate, policy, `WorkPlanSync`, home page labels |
 | R-C | `users/{uid}/ext/work` | `{entitlementSpaceID:"p_ana", activeSpaceID:"s_backend", activeSpaceChangedMonth:"2026-12", soloSpaceIDs:["s_draft"], sync:{rev:7, at}, syncedRev:7}` | policy, gate (selection), entitlement-changed hook (`sync.rev`, the lapse reset), `WorkPlanSync` (`syncedRev`), settings, cutover | home page labels, policy, gate, `WorkPlanSync` |
-| R-D | `spaces/{S}/ext/work` | `{counts:{free:10, pro:3}, freeMembers:{u_ana:t1, u_ben:t2, …}, deletedAt}` | policy (including at creation), gate, `WorkPlanSync`, cutover, `work` cleanup | gate, policy, `WorkSpaceCleanup` |
-| R-E | `spaces/{S}/ext/work/workMonths/{YYYY-MM}` | `{month:"2026-12", userIDs:["u_ana","u_ben"], firstAt}` | gate, on a person's first action of the month in S | gate, reports, phase 2 `ReportActiveUnit` |
-| Audit (BigQuery, not Firestore) | `sneat_work.billable_actions`, view `billable_actions_dedup` | `{action_id, occurred_at, month:"2026-12", space_id:"s_backend", root_space_id:"s_acme", user_id:"u_ana", operation:"standup.add", kind:"standup", basis:"free"}` | the gate's `AfterCommit`, through Pub/Sub | reports only |
+| R-D | `spaces/{S}/ext/work` | `{counts:{free:10, pro:3}, freeMembers:{u_ana:t1, u_ben:t2, …}, activeMonths:["2026-11","2026-12"]}` | policy (including at creation), gate, `WorkPlanSync`, cutover, `work` cleanup (delete) | gate, policy, the billing report's confirmation |
+| Audit (BigQuery, not Firestore) | `sneat_work.billable_actions`, view `billable_actions_dedup` | `{action_id, occurred_at, month:"2026-12", space_id:"s_backend", root_space_id:"s_acme", user_id:"u_ana", operation:"standup.add", kind:"standup", basis:"free"}` | the gate's `ApplyWrite`, before the commit, through Pub/Sub | reports, including the billing report |
 | R-W | `spaces/{S}/ext/work/workUsers/{uid}` | `{joinedAt, counted:true, basis:"free"}`. One per work-space membership, propagated ones included. `basis` is meaningful only while `counted`. | policy, `WorkPlanSync`, gate (actor correction), cutover | gate, policy |
 
 **Phase 2 fields** (REQ business-coverage):
@@ -1306,12 +1291,8 @@ task 1); phase 2 fields are approved with plan task 16.
 
 **Indexes and exemptions** (deployed by plan task 5):
 
-- **R-E:** collection-group single-field on `workMonths.month`, for the
-  active-spaces report; `userIDs` exempt from indexing.
-- **R-D:** collection-group single-field on `ext.deletedAt`, for tombstone
-  recovery. It spans every extension document in the database.
-- **Exemptions:** `freeMembers.*` of R-D. No TTL: R-E is one small document
-  per space and month, deleted with the space.
+- **None new.** Every Work record is read by ID.
+- **Exemptions:** `freeMembers.*` of R-D. No TTL.
 
 ### Reads and writes per operation (honest counts)
 
@@ -1326,27 +1307,28 @@ apart from document writes.
 | Create a space | + parent, by core | R-D + the creator's R-W + R-C (`soloSpaceIDs`), with the space (**+3**) | 0 |
 | Refused grant | as above, up to the refusal | 0 | 0 |
 | Removal | **+3**: R-C, S's R-D, the leaver's R-W. **+2** on shared→solo (the remaining member's R-C and R-W). **+2 per space that becomes counted again** | **+3**: R-C, R-D, the R-W delete. **+2** on shared→solo. **+2 per space that becomes counted again** | 0 |
-| Billable action, Pro actor | **+5**: R-C, R-D, R-W, R-E, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **0** once the actor is in this month's R-E; **+1** (R-E) on their first action of the month in S. **+2** on an actor correction (R-W, R-D). After commit: **1** Pub/Sub publish, one BigQuery row | 0 |
-| Billable action, Free actor | **+6**: as Pro, plus the user record; **+1 to 2** space records (status correction). **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
+| Billable action, Pro actor | **+4**: R-C, R-D, R-W, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **0**; **+1** (R-D `activeMonths`) on S's first action of the month. **+2** on an actor correction (R-W, R-D). **1** Pub/Sub publish (a BigQuery row) per attempt, before the commit | 0 |
+| Billable action, Free actor | **+5**: as Pro, plus the user record; **+1 to 2** space records (status correction). **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or retried | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
 | Pro fact (Paymentus) | Paymentus: E and its own; the hook: R-C (**+1**) | Paymentus: E; the hook: R-C (**+1**) | 1 `WorkPlanSync` |
 | `WorkPlanSync` batch of 200 spaces | **402**: the user, E, and each space's R-W and R-D | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
 | Archive or restore (core fan-out) | per member: R-C, E and the R-W and R-D of each space whose counted state changes | per member: R-W and R-D of each changed space; R-C when the active space changes | core's chain |
-| Delete the last member's space | R-D and R-W | 2 (R-W delete, R-D tombstone) | 1 `WorkSpaceCleanup`, which deletes the R-E months in batches of 450 |
+| Delete the last member's space | R-D and R-W | 2 (R-W and R-D deleted) | 0 |
 | Cutover pass (about 30 spaces, a few hundred users) | per space: its members' user records and contacts, and E per user; the verify pass reads the same again, per run | per space: marker, R-D, one R-W per member; per user: R-C | 0 |
 
 **Large cases:**
 
-- **A company retro with 300 Pro posters.** Each writes R-E once that month,
-  on their first post; later posts write nothing to Sneat Work. See REQ
-  monthly-activity for the 9:00 burst on the 1st.
+- **A company retro with 300 Pro posters.** Only the space's first post of
+  the month writes R-D `activeMonths`; every other post writes nothing to
+  Sneat Work in Firestore, and publishes one audit row.
 - **Bulk SSO onboarding into one team.** Every grant writes that team's R-D,
   and Firestore sustains about 1 write per second per document. Measure before
   sharding (OQ-20).
 - **A Pro user in 200 counted spaces** lapses: 1 hook write, then 1 sync batch
   of 402 reads and up to 401 writes.
 
-**Approved by:** pending
+**Approved by:** pending. Only R-D `activeMonths` is approved (founder,
+2026-12-11, R47: "Yes, I approve activeMonths field").
 
 ## Acceptance Criteria
 
@@ -1503,7 +1485,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** shared resources
 **Given** a list in Backend shared with Zoe, a Free user who is not a member
 **When** Zoe edits it
-**Then** the edit is refused with `pro_required`; after Zoe goes Pro it is saved and she is recorded in Backend's R-E
+**Then** the edit is refused with `pro_required`; after Zoe goes Pro it is saved, and the month is in Backend's R-D `activeMonths`
 
 ### AC: unclassified-route-refused
 
@@ -1609,9 +1591,9 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:archive-and-restore
 
 **Scenario:** no dead end for a solo space
-**Given** Ana is the only member of the team Frontend, which has lists, standups and 14 months of R-E records
-**When** she deletes it; in a second run, the `WorkSpaceCleanup` task is dropped and an operator then runs the monthly report
-**Then** the delete commits with the listus, meetingus and `work` participants (2 `work` writes); in the first run the task deletes R-E and R-D; in the second, the report finds the tombstone, leaves Frontend out, re-enqueues cleanup, and every `work` record is then gone
+**Given** Ana is the only member of the team Frontend, which has lists, standups and 14 months of audit rows in BigQuery
+**When** she deletes it
+**Then** the delete commits with the listus, meetingus and `work` participants; the `work` participant reports empty after deleting R-W and R-D (2 writes); no Work task is enqueued; and the audit rows remain in BigQuery
 
 ### AC: upgrade-resumes-acceptance
 
@@ -1653,10 +1635,10 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 **Requirements:** sneat-work-plans#req:monthly-activity
 
-**Scenario:** the month record commits with the action
-**Given** Ana's first allowed billable action in Backend in December, then her second
-**When** the first transaction commits, or fails; then the second commits
-**Then** on commit, Backend's R-E for December exists and its `userIDs` contains Ana; on failure, R-E is unchanged; the second action writes nothing to Sneat Work
+**Scenario:** the month commits with the action
+**Given** Backend's R-D `activeMonths` is ["2025-12", …, "2026-11"] (12 months), with no action yet in December
+**When** Ana's first action's transaction commits, or fails; then Ben's action commits
+**Then** on commit, `activeMonths` is ["2026-01", …, "2026-12"]: December appended and 2025-12 dropped; on failure, it is unchanged; Ben's action writes nothing to Sneat Work in Firestore
 
 ### AC: lost-response-retry
 
@@ -1665,7 +1647,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** a retry after a lost response
 **Given** a list-item create with mutation ID m1 committed and created item `i1`, but the response was lost
 **When** the client retries with m1 and the same payload
-**Then** the item ID is derived from m1, so the worker finds `i1` already in the list and adds nothing; the response carries `i1`; and R-E is unchanged
+**Then** the item ID is derived from m1, so the worker finds `i1` already in the list and adds nothing; the response carries `i1`; and R-D is unchanged
 
 ### AC: conflicting-mutation-id
 
@@ -1681,18 +1663,27 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Requirements:** sneat-work-plans#req:monthly-activity
 
 **Scenario:** reports
-**Given** on the staging Firestore project with the deployed index configuration, in December Ana made 3 edits and Ben 2 in Backend, and nobody acted in Frontend
-**When** an operator asks for the active spaces in December and Backend's active people
-**Then** Backend is listed and Frontend is not, and Backend's R-E `userIDs` is ["u_ana", "u_ben"]
+**Given** on staging with the audit pipeline deployed, in December Ana made 3 edits and Ben 2 in Backend, one of them published twice, and nobody acted in Frontend
+**When** an operator runs the December billing report on `billable_actions_dedup`
+**Then** Backend is listed with 2 people and 5 actions, Frontend is not, and Backend's R-D `activeMonths` contains "2026-12"
 
-### AC: audit-row-after-commit
+### AC: audit-row-before-commit
 
 **Requirements:** sneat-work-plans#req:monthly-activity
 
-**Scenario:** the BigQuery audit
+**Scenario:** the BigQuery audit, before the commit
 **Given** a fake audit sink, and Ana's standup with mutation ID m1
-**When** the transaction commits; then the client retries m1; separately, a transaction that fails; and one whose sink publish fails
-**Then** the committed action publishes one row with `action_id` derived from m1, `space_id`, `root_space_id`, `user_id`, `operation`, `kind` and `basis`; the retry publishes the same `action_id`, and the dedup view shows one row; the failed transaction publishes nothing; and the failed publish is logged while Ana's standup is still saved
+**When** the transaction function runs twice before it commits; then the client retries m1; separately, an action whose transaction fails after the publish; and an action whose publish does not complete within 2 seconds
+**Then** every publish of m1 carries the same `action_id` and its columns, and the dedup view shows one row; the failed transaction leaves one phantom row and R-D unchanged; and the slow publish fails the action with 503 `audit_unavailable`, with nothing committed
+
+### AC: phantom-audit-row-not-billed
+
+**Requirements:** sneat-work-plans#req:monthly-activity
+
+**Scenario:** a stray audit row (phase 2)
+**Given** Frontend has a December audit row from an action whose transaction never committed, no other December action, and R-D `activeMonths` without "2026-12"
+**When** the December billing report runs
+**Then** Frontend is a candidate from BigQuery, its R-D is read by ID, December is not in `activeMonths`, and Frontend is not charged
 
 ### AC: test-live-isolated
 
@@ -1890,7 +1881,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** a reorder cannot bypass the gate
 **Given** Ana is Free with counted [Backend, Frontend] and active space Backend, so Frontend is paused for her; Frontend has a list of 3 items
 **When** she calls the real list-item reorder endpoint on that list
-**Then** it is refused with `pro_required`; the items keep their original order; and R-E was not written. The guard test that calls every classified billable route with a refusing gate passes only when every route writes zero documents
+**Then** it is refused with `pro_required`; the items keep their original order; and R-D was not written. The guard test that calls every classified billable route with a refusing gate passes only when every route writes zero documents
 
 ### AC: cutover-user-across-two-trees
 
@@ -1935,7 +1926,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** writes and grants after an archive
 **Given** Backend (3 list items) has just been archived; its member batches have not run; Ben (Pro) is a member; Erin has an open invitation
 **When** Ben calls the real list-item reorder endpoint, and Erin accepts her invitation
-**Then** both are refused with `space_archived`; the item order is unchanged; no R-E or R-W was written; and Erin's invitation stays open
+**Then** both are refused with `space_archived`; the item order is unchanged; no R-D or R-W was written; and Erin's invitation stays open
 
 ### AC: lazy-upgrade-promotes-next
 
@@ -2065,7 +2056,7 @@ scaffolded by the plan task that owns each AC.
 | Business VAT registration and reverse charge | paymentus `buyer-business-billing` ACs | 2 | 14, 16 |
 | Payment webhook idempotency | fact-replay-no-double-effect ✱, stale-fact-for-old-subscription ✱, test-live-isolated ✱, host-mode-mismatch-refused; paymentus `space-products` ACs | 1 | 6, 9, 21 |
 | Duplicate checkouts | paymentus `space-products` two-tabs-one-subscription, abandoned-checkout-keeps-plan | 1 | 21 |
-| Server-side entitlement enforcement | audit-row-after-commit, unclassified-route-refused ✱, reorder-refused-keeps-order ✱, archived-space-refuses ✱, shared-list-non-member ✱, activity-commits-with-action ✱, lost-response-retry ✱, conflicting-mutation-id ✱, monthly-totals, new-space-created-with-state ✱, maintenance-refuses-work-writes, cutover-user-across-two-trees ✱, cutover-leaves-club-untouched | 1 | 6, 7, 8, 23 |
+| Server-side entitlement enforcement | audit-row-before-commit, phantom-audit-row-not-billed, unclassified-route-refused ✱, reorder-refused-keeps-order ✱, archived-space-refuses ✱, shared-list-non-member ✱, activity-commits-with-action ✱, lost-response-retry ✱, conflicting-mutation-id ✱, monthly-totals, new-space-created-with-state ✱, maintenance-refuses-work-writes, cutover-user-across-two-trees ✱, cutover-leaves-club-untouched | 1 | 6, 7, 8, 23 |
 | Home page and pricing | home-page-one-read ✱, home-page-one-read-pro ✱, pricing-page-content, price-contract-verified | 1 | 11, 12, 13 |
 | Business units and usage | business-two-units ✱, business-covered-not-counted ✱, mid-month-business-purchase ✱, pro-only-activity-billed ✱, home-page-covered-one-read | 2 | 16 |
 

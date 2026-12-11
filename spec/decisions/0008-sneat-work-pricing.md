@@ -78,9 +78,9 @@ The specification is the
     a space, only the first 9 by join order may do billable work there. It is
     checked at the billable action, never at join, and Pro actors are never
     refused;
-  - **a record of which spaces were active each month, and who made them
-    active (R42), and an audit of every billable action in BigQuery (R43);
-    counts are computed there.**
+  - **the last 12 months in which each space was active (R46), and an
+    audit of every billable action in BigQuery (R43 to R45), from which
+    billing reports are built; counts are computed there.**
 - **Business yearly.** It buys space places in advance at 10 months' price, and
   active spaces beyond them are billed monthly (R10).
 - **Launch order.** Free and Personal Pro launch first. Business follows when
@@ -216,8 +216,20 @@ are marked, and a later ruling wins.
 43. Amending R42: "No, we keep the audit collection
     spaces/s_backend/ext/work/workBillableActions/{action_id} - or maybe store
     it do BigQuery directly? I think BigQuery is much better for audit
-    records". The audit is a BigQuery table written by the backend after
-    commit; nothing per action is stored in Firestore.
+    records". The audit is a BigQuery table written by the backend;
+    nothing per action is stored in Firestore.
+44. Amending R42 and R43: "Let's remove userIDs and have just the record (was
+    active or not). The billing report will be created from BigQuery audit
+    records"
+45. Replacing R44's delivery: "Let's write it before the save? Even if we
+    write it multiple times it's not a big deal as we do not charge per
+    action and we have action ID for deduplication."
+46. Replacing the month records of R42 to R45: "What if instead of
+    collection we just keep last N months in
+    `spaces/s_backend/ext/work.months` ?" Recorded as R-D `activeMonths`,
+    the last 12 active months.
+47. On that field: "Yes, I approve activeMonths field". This approves R-D
+    `activeMonths` only; the rest of the storage layout awaits approval.
 
 The fleet VAT principle is from the brief (§3), in the founder's words: "All
 advertised product prices are inclusive of applicable VAT, regardless of
