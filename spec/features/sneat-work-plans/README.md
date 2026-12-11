@@ -366,13 +366,12 @@ record in the same transaction. A refused action writes no selection. Two
 concurrent first actions both read and write the plan record, so they
 serialize; the second sees the selection and is refused if its space differs.
 
-**When a selection is cleared.** When Pro stops holding, the Facts hook sets
-`activeSpaceID`:
-
-- to the only counted space, if there is exactly one;
-- to `""` otherwise.
-
-A pre-Pro selection is therefore never carried into the lapse.
+**When a selection is cleared.** When Pro stops holding, the
+entitlement-changed hook sets `activeSpaceID` to `""`: it reads only R-C, so
+it cannot count the user's memberships. The user's first allowed billable
+action after the lapse selects its space as above; with exactly one counted
+space, that is the only eligible one. A pre-Pro selection is therefore never
+carried into the lapse.
 
 The user can change their active space in settings, at most once per calendar
 month, a UTC month (R48) (PROPOSED, OQ-13). A settings change records
@@ -596,14 +595,16 @@ is unfinished, so the sheet never depends on Pro holding.
 in every transaction that creates or changes E (a checkout start, `Ready`,
 `Refused`, expiry, a Fact, a reversal, and the support command's generation
 allocation), with the entitlement space ID, the product ID, and E before and
-after (paymentus REQ change-hook). The payer is
-`after.plan.payerUserID`, else `after.pending.payerUserID`, else
-`before.pending.payerUserID`, else `before.plan.payerUserID`. With no payer
-(the support command's allocation before its first Fact), the hook returns no
+after (paymentus REQ change-hook). Per snapshot, `payer(r)` is
+`r.plan.payerUserID`, else `r.pending.payerUserID`, else `""`. The payer to
+update is `payer(after)`, else `payer(before)`. With no payer on either (the
+support command's allocation before its first Fact), the hook returns no
 updates; that subscription's first Fact carries the payer. When `before`
-exists and neither the payer nor whether E holds has changed, the hook
-returns no updates without reading R-C: the transaction that first gave E
-this payer already set it. Only this hook sets `entitlementSpaceID`. It
+exists, `holds(before) == holds(after)`, and `payer(after)` is `""` or
+equals `payer(before)` (a `Refused`, an expiry, a renewal), the hook returns
+no updates without reading R-C: the transaction that first gave E this
+payer already set it. A first non-empty payer after a payer-less `before`
+(a support allocation) is a change, so R-C is set. Only this hook sets `entitlementSpaceID`. It
 upserts the payer's plan record (R-C): it sets `entitlementSpaceID` to the entitlement
 space, so a user who bought Pro before joining any work space, or who had no
 Personal Space when R-C was created, is found. When whether E holds changes,
@@ -1370,8 +1371,8 @@ Support re-grants by a new subscription where policy allows (OQ-12).
 When Pro stops holding:
 
 - **Nothing is removed.** No membership, data, role or activity record.
-- **The active space.** The Facts hook resets `activeSpaceID` (REQ
-  active-space). With more than one counted space, the first one where the
+- **The active space.** The entitlement-changed hook clears `activeSpaceID`
+  (REQ active-space). With more than one counted space, the first one where the
   user performs an allowed billable action after the lapse becomes active,
   in that action's transaction. The others are paused (decision table).
 - **Counts.** `WorkPlanSync` moves the user from Pro to Free in every counted
@@ -2514,16 +2515,16 @@ scaffolded by the plan task that owns each AC.
 | Pro user joining multiple teams | pro-across-organisations ✱ | 1 | 9 |
 | Pro user across multiple organisations | pro-across-organisations ✱ | 1 | 9 |
 | Concurrent membership requests | concurrent-acceptances ✱, grant-races-lapse ✱, concurrent-first-actions-after-downgrade ✱, restore-races-acceptance ✱, restored-child-shadows-parent-at-once ✱, plan-sync-idempotent, stalled-sync-bounded ✱ | 1 | 6, 9 |
-| The 9-Free-member cap (R23) | tenth-free-member-cap ✱, pro-actor-never-capped ✱, pro-members-not-counted, next-in-line-promoted, lapse-takes-join-order-place ✱, first-nine-tie-inline, lazy-upgrade-promotes-next ✱ | 1 | 6 |
+| The 9-Free-member cap (R23) | tenth-free-member-cap ✱, pro-actor-never-capped ✱, pro-members-not-counted, next-in-line-promoted, lapse-takes-join-order-place ✱, first-nine-tie-inline, lazy-upgrade-promotes-next ✱, join-order-kept-on-regrant, restore-rank-not-trusted-before-fanout, active-space-settings-change | 1 | 6 |
 | Successful and unsuccessful upgrades | upgrade-resumes-acceptance ✱, checkout-off-until-cutover, upgrade-resumes-draft ✱, abandoned-upgrade-keeps-invitation ✱, sheet-not-repeated, pro-null-until-holds | 1 | 9, 12 |
 | Subscription expiration and downgrade | concurrent-first-actions-after-downgrade ✱, cancel-keeps-pro-until-period-end, undo-cancel, failed-payment-grace, refund-binds-to-period ✱, partial-refunds-reach-full ✱, stale-fact-for-old-subscription | 1 | 9 (undo-cancel after Paymentus Uncancel) |
-| Team hierarchy restructuring | sub-team-replaces-parent ✱, archive-join-restore ✱, propagated-member-names-only; core ACs | 1 | 2, 6, 24 |
+| Team hierarchy restructuring | sub-team-replaces-parent ✱, archive-join-restore ✱, archive-child-exact-counts, propagated-member-names-only; core ACs | 1 | 2, 6, 24 |
 | Monthly and annual pricing | pro-checkout-prices ✱, period-change-at-renewal | 1 | 9 (after scheduled-price-change) |
 | VAT-inclusive checkout | pro-checkout-prices ✱ (paymentus `vat` automatic tax) | 1 | 9 |
 | Business VAT registration and reverse charge | paymentus `buyer-business-billing` ACs | 2 | 14, 16 |
 | Payment webhook idempotency | fact-replay-no-double-effect ✱, stale-fact-for-old-subscription ✱, test-live-isolated ✱, host-mode-mismatch-refused; paymentus `space-products` ACs | 1 | 6, 9, 21 |
 | Duplicate checkouts | paymentus `space-products` two-tabs-one-subscription, abandoned-checkout-keeps-plan | 1 | 21 |
-| Server-side entitlement enforcement | audit-row-before-commit, audit-failover, utc-month-boundary, phantom-audit-row-not-billed, unclassified-route-refused ✱, reorder-refused-keeps-order ✱, archived-space-refuses ✱, shared-list-non-member ✱, activity-commits-with-action ✱, lost-response-retry ✱, conflicting-mutation-id ✱, monthly-totals, new-space-created-with-state ✱, maintenance-refuses-work-writes, cutover-user-across-two-trees ✱, cutover-leaves-club-untouched | 1 | 6, 7, 8, 23 |
+| Server-side entitlement enforcement | audit-row-before-commit, audit-failover, utc-month-boundary, phantom-audit-row-not-billed, unclassified-route-refused ✱, reorder-refused-keeps-order ✱, archived-space-refuses ✱, shared-list-non-member ✱, activity-commits-with-action ✱, lost-response-retry ✱, conflicting-mutation-id ✱, monthly-totals, new-space-created-with-state ✱, non-work-space-not-counted, admin-actions-unbillable, maintenance-refuses-work-writes, cutover-user-across-two-trees ✱, cutover-leaves-club-untouched | 1 | 6, 7, 8, 23 |
 | Home page and pricing | home-page-one-read ✱, home-page-one-read-pro ✱, pricing-page-content, price-contract-verified | 1 | 11, 12, 13 |
 | Business units and usage | business-two-units ✱, business-covered-not-counted ✱, mid-month-business-purchase ✱, pro-only-activity-billed ✱, home-page-covered-one-read | 2 | 16 |
 

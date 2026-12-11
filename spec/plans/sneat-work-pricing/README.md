@@ -631,14 +631,17 @@ Build paymentus `space-products` (R32):
   written once per fact, idempotent, with no mode field;
 - subscription generations delivered by G7 and a per-subscription observation
   guard (today `stripesubs/facts.go` `loadFact` compares the product record);
-- the start: one checkout at a time, reuse of an open card page re-read
-  from Stripe by `sessionID` (`open` returned, `complete` answers
-  `processing`, `expired` allows a new start; paymentus AC
-  open-page-reread-from-stripe), cancel and
+- the start, with its cases in the spec's order (a `pending` before an
+  `incomplete` plan): one checkout at a time, reuse of an open card page
+  re-read from Stripe by `sessionID` (`open` returned, `complete` answers
+  `processing`, `expired` applies the expiry and allows a new start;
+  paymentus AC open-page-reread-from-stripe), cancel and
   restart from `incomplete` only after Stripe still shows it `incomplete`
   and confirms its first invoice void (a subscription Stripe shows holding,
   or whose void fails, is never cancelled; the start answers `processing`;
-  test: payment between the read and the void), `pending` kept through Ready (its `sessionID`
+  test: payment between the read and the void; a restart that stopped
+  after the void resumes; a subscription Stripe already expired is not
+  voided), `pending` kept through Ready (its `sessionID`
   cleared) and cleared on Refused, the first fact for its ref, or expiry, and
   one billable subscription per entitlement space and product;
 - `EntitlementSpace` carried on `SaveCardRequest` and the setup session's
@@ -652,8 +655,9 @@ Build paymentus `space-products` (R32):
   checkout and by the support command, and a fact without a `ref` is
   refused and alerted;
 - after `Ready`, the start answers `processing`, and expiry applies only
-  before `Ready` and only on Stripe's `checkout.session.expired` for that
-  session and ref (tests: expiry and a second start before the first fact;
+  before `Ready` and only on Stripe's confirmation for that session and ref
+  (its `checkout.session.expired` event, or a start's re-read showing
+  `expired`) (tests: expiry and a second start before the first fact;
   a session completed before its deadline with `Ready` delayed past it);
 - the 3DS path through `HostedInvoiceURL` for `actionInvoiceID`;
 - the entitlement-changed hook for products, called in every transaction
