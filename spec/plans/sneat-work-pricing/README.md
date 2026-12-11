@@ -673,8 +673,10 @@ Build paymentus `space-products` (R32):
   `pending.payerSpaceID` (tests: a crash before the first create, rerun,
   creates under the original customer only; after the idempotency window,
   with the first create's response lost and its fact delayed, the rerun
-  binds the existing subscription; an unresolvable payer space stops
-  before creating); a rerun after its first `incomplete` fact sees
+  binds the existing subscription, with a G7 scope that differs from the
+  entitlement space ID, and Stripe sees exactly one create; two products
+  with the same ref recover only their own record; an unresolvable payer
+  space or G7 configuration stops before creating); a rerun after its first `incomplete` fact sees
   `plan.ref` and creates nothing, and a fresh allocation is refused while
   the plan is `incomplete` or holds); fact application reads the
   entitlement space and skips a deleted one (test: a delayed fact, ended

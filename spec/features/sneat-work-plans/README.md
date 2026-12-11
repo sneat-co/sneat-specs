@@ -769,7 +769,9 @@ reads in up to four rounds, all in `PrepareWrite`, before any write:
 1. `GetMulti` of 3 documents: the actor's plan record (R-C), S's R-D and the
    actor's R-W in S;
 2. the entitlement E, at R-C's `entitlementSpaceID`, skipped when that is
-   `""` (no E exists). If E holds, reading stops here;
+   `""` (no holding E can exist for the user yet: a support allocation's
+   payer-less E grants nothing; REQ pro-entitlement). If E holds, reading
+   stops here;
 3. **a Free actor only:** the user record (briefs, for the counted set);
 4. **a Free actor only:** `GetMulti` of the space records of their
    candidate memberships other than S and of their archived work-space
