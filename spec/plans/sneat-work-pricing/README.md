@@ -131,7 +131,9 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
   is task 3), and manager-role checks on space settings;
 - the admission port (prepare before apply), failing closed for marked spaces,
   plus the removal and status hooks, `SwitchTeam`, last-member delete and
-  archive routes, and the user-record ceiling;
+  archive routes (the last member authorised whatever their role, core AC
+  last-member-closes-whatever-role), the manager-role check on the slug
+  workers too, and the user-record ceiling;
 - `ClaimPersonalInvite` reading before writing;
 - the write-gate port (`WriteClassifier` and the two-phase `WriteGate`) in
   every `dal4spaceus` runner, plus `RunGuardedWrite`, the guard against
@@ -154,7 +156,8 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 - the deferred cleanup outcome;
 - `SwitchTeam` preparing removal and grant against one in-memory view,
   created before the first `Removed` with the whole leaving set already
-  removed, each `Removed` applied to the view before the next, leaving the
+  removed, `Removed` called top-down and each applied to the view before
+  the next, leaving the
   old tree's ancestors that the user no longer needs (core AC
   switch-leaves-old-ancestors);
 - a grant and its propagated grants prepared through one transaction view,
@@ -628,7 +631,10 @@ Build paymentus `space-products` (R32):
   written once per fact, idempotent, with no mode field;
 - subscription generations delivered by G7 and a per-subscription observation
   guard (today `stripesubs/facts.go` `loadFact` compares the product record);
-- the start: one checkout at a time, reuse of an open card page, cancel and
+- the start: one checkout at a time, reuse of an open card page re-read
+  from Stripe by `sessionID` (`open` returned, `complete` answers
+  `processing`, `expired` allows a new start; paymentus AC
+  open-page-reread-from-stripe), cancel and
   restart from `incomplete` only after Stripe still shows it `incomplete`
   and confirms its first invoice void (a subscription Stripe shows holding,
   or whose void fails, is never cancelled; the start answers `processing`;
