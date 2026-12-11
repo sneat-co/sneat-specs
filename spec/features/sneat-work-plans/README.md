@@ -595,18 +595,19 @@ is unfinished, so the sheet never depends on Pro holding.
 
 **Work's projection.** Paymentus calls Sneat Work's entitlement-changed hook
 in every transaction that creates or changes E (a checkout start, `Ready`,
-`Refused`, expiry, a Fact, a reversal, and the support command's generation
-allocation), with the entitlement space ID, the product ID, and E before and
+`Refused`, expiry, a Fact and a reversal), with the entitlement space ID, the product ID, and E before and
 after (paymentus REQ change-hook). Per snapshot, `payer(r)` is
 `r.plan.payerUserID`, else `r.pending.payerUserID`, else `""`. The payer to
-update is `payer(after)`, else `payer(before)`. With no payer on either (the
-support command's allocation before its first Fact), the hook returns no
-updates; that subscription's first Fact carries the payer. When `before`
+update is `payer(after)`, else `payer(before)`. With no payer on either,
+the hook returns no updates (defensive: every checkout names its payer,
+and the support command creates no space-product subscription until
+[sneat-co/backstage#915](https://github.com/sneat-co/backstage/issues/915)
+specifies it). When `before`
 exists, `holds(before) == holds(after)`, and `payer(after)` is `""` or
 equals `payer(before)` (a `Refused`, an expiry, a renewal), the hook returns
 no updates without reading R-C: the transaction that first gave E this
 payer already set it. A first non-empty payer after a payer-less `before`
-(a support allocation) is a change, so R-C is set. Only this hook sets `entitlementSpaceID`. It
+is a change, so R-C is set. Only this hook sets `entitlementSpaceID`. It
 upserts the payer's plan record (R-C): it sets `entitlementSpaceID` to the entitlement
 space, so a user who bought Pro before joining any work space, or who had no
 Personal Space when R-C was created, is found. When whether E holds changes,
@@ -614,9 +615,8 @@ it also raises `sync.rev`, resets `activeSpaceID` on a lapse (REQ
 active-space), and enqueues `WorkPlanSync` (REQ concurrency-and-convergence);
 a renewal, a scheduled switch or a cancel-at-period-end changes nothing in
 Work. `entitlementSpaceID` is `""` until the hook first resolves a payer for
-the user: the gate, `Admit` and the home page then skip the E read. A
-support allocation's payer-less E may already exist, but it grants nothing,
-so no holding entitlement can exist for that user before then.
+the user: the gate, `Admit` and the home page then skip the E read,
+because no E naming that user can exist before then.
 
 **LIVE checkout opens only after the cutover.** In production, Sneat Work's Pro
 start is switched off by configuration until the cutover's verification passes
@@ -769,9 +769,8 @@ reads in up to four rounds, all in `PrepareWrite`, before any write:
 1. `GetMulti` of 3 documents: the actor's plan record (R-C), S's R-D and the
    actor's R-W in S;
 2. the entitlement E, at R-C's `entitlementSpaceID`, skipped when that is
-   `""` (no holding E can exist for the user yet: a support allocation's
-   payer-less E grants nothing; REQ pro-entitlement). If E holds, reading
-   stops here;
+   `""` (no E naming the user exists yet; REQ pro-entitlement). If E
+   holds, reading stops here;
 3. **a Free actor only:** the user record (briefs, for the counted set);
 4. **a Free actor only:** `GetMulti` of the space records of their
    candidate memberships other than S and of their archived work-space
@@ -1374,6 +1373,14 @@ proposed for approval.
   committed can overwrite an edit made in between, and a retried create can
   recreate an item deleted in between. Fixing it needs version preconditions,
   outside the pricing work.
+- **Support-made subscriptions**
+  ([sneat-co/backstage#915](https://github.com/sneat-co/backstage/issues/915)).
+  The support command's create and recovery for space products are not
+  specified; until they are it refuses them, so every Pro subscription
+  comes from a checkout. Support re-grants (OQ-12) wait for it.
+- **Reversal cancel racing a renewal**
+  ([sneat-co/backstage#914](https://github.com/sneat-co/backstage/issues/914)),
+  paymentus `space-products` REQ reversal-outcomes.
 - **Checkout restart and expiry races**
   ([sneat-co/backstage#909](https://github.com/sneat-co/backstage/issues/909)).
   The interleavings beyond those paymentus `space-products` REQ checkout
@@ -1765,7 +1772,7 @@ apart from document writes.
 | Billable action, Pro actor | **+4**: R-C, R-D, R-W, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **0**; **+1** (R-D `activeMonths`) on S's first action of the month. **+2** on an actor correction (R-W, R-D). **1** Pub/Sub publish (a BigQuery row) per attempt, before the commit; on failover, **+1** direct BigQuery write | 0 |
 | Billable action, Free actor | **+5**: as Pro, plus the user record, in 4 read rounds; **+4** in up to 3 rounds for a user who never opened checkout (`entitlementSpaceID` empty, E skipped); **+k** space records (status correction), typically 1 to 2, one per other candidate or archived work-space brief. **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or retried | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
-| Any E write (Paymentus: checkout start, `Ready`, `Refused`, expiry, Fact, reversal) | Paymentus: E and its own; the hook: **0** when neither snapshot names a payer (a support allocation); otherwise R-C (**+1**) when E is new, `payer(after)` is a new non-empty payer, or whether E holds changes; otherwise **0** (a `Refused` or an expiry reads nothing) | Paymentus: E; the hook: R-C (**+1**) when it reads it (the first checkout start sets `entitlementSpaceID`) | 1 `WorkPlanSync` when whether E holds changes |
+| Any E write (Paymentus: checkout start, `Ready`, `Refused`, expiry, Fact, reversal) | Paymentus: E and its own; the hook: **0** when neither snapshot names a payer; otherwise R-C (**+1**) when E is new, `payer(after)` is a new non-empty payer, or whether E holds changes; otherwise **0** (a `Refused` or an expiry reads nothing) | Paymentus: E; the hook: R-C (**+1**) when it reads it (the first checkout start sets `entitlementSpaceID`) | 1 `WorkPlanSync` when whether E holds changes |
 | Change the active space (settings) | **+5 to 6**: the user record, R-C, E (when set), T's space record, R-D and the user's R-W in T; **+k** space records (status correction) | **1** (R-C); 0 on a no-op or refusal | 0 |
 | `WorkPlanSync` batch of 200 spaces | **403**: R-C, the user, E, and the R-W and R-D of each of 200 work-space briefs | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
 | Rename (core fan-out) | per member: R-C, E (when set), the member's R-W in S and in each of S's ancestors (the hook's skip check) | **0** when every member already matches; as archive or restore for a member a superseded chain left unconverged | core's chain |

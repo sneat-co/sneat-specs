@@ -452,8 +452,8 @@ The exact window (feature REQ cutover states its invariants):
   start (`space-products` REQ checkout) and reads E. Sneat Work
   stores no subscription state.
 - **The entitlement-changed hook:** called in every transaction that
-  creates or changes E (start, `Ready`, `Refused`, expiry, Fact, reversal,
-  support allocation); returns no updates when no payer is resolvable, and,
+  creates or changes E (start, `Ready`, `Refused`, expiry, Fact,
+  reversal); returns no updates when no payer is resolvable, and,
   without reading R-C under the feature's skip predicate (`before` exists,
   holds unchanged, and `payer(after)` empty or unchanged: tests assert 0 R-C
   reads on a renewal, a `Refused` and an expiry); otherwise upserts the payer's R-C with
@@ -462,8 +462,8 @@ The exact window (feature REQ cutover states its invariants):
   raises `sync.rev`, resets `activeSpaceID` on a lapse, and enqueues
   `WorkPlanSync`. Tests: Pro bought before joining any work space (feature
   AC shared-list-non-member); a renewal that reads and enqueues nothing; a
-  first checkout start that sets `entitlementSpaceID`; a support allocation
-  on a new E that writes nothing.
+  first checkout start that sets `entitlementSpaceID`; a call whose
+  snapshots name no payer writes nothing.
 - **`WorkPlanSync` protocol** (feature REQ concurrency-and-convergence states
   the invariants):
   - walks every work-space brief of the user in `spaceID` order with a
@@ -660,29 +660,9 @@ Build paymentus `space-products` (R32):
   written once per fact, idempotent, with no mode field;
 - subscription generations delivered by G7 and a per-subscription observation
   guard (today `stripesubs/facts.go` `loadFact` compares the product record);
-- the start and the support allocation reading the entitlement space's
-  record in their transaction (+1 read), so a start and a space deletion
-  serialize (tests: both commit orders); the support allocation writes a
-  payer-less `pending` that blocks deletion until its first fact, or until
-  the support task clears it on Stripe's confirmed create failure; the
-  command binds the customer ID, account, mode, G7 scope, space, product
-  and ref in one support task's payload, enqueued in the allocation's
-  transaction, and every create attempt is that task's, using only its
-  payload, after a `FindSubscription` lookup (tests, one Stripe fake
-  counting creates: a deletion at each of the task's pauses; a crash
-  before the first create, retried, creates under the bound customer only;
-  after the idempotency window, with the first create's response lost and
-  its fact delayed, the retry binds the existing subscription, with a G7
-  scope that differs from the entitlement space ID, and Stripe sees
-  exactly one create; the host's scope or the payer's customer resolution
-  changed between attempts: no second create, the scope change alerts and
-  stops; two products with the same ref act only on their own record; a
-  task whose ref tuple matches an open customer checkout's `pending` (with
-  a payer) creates nothing; a
-  retry after a confirmed failure, its cleanup and the space's deletion
-  stops without creating; a retry after the first `incomplete` fact sees
-  `plan.ref` and creates nothing, and a fresh allocation is refused while
-  the plan is `incomplete` or holds); fact application reads the
+- the start reading the entitlement space's record in its transaction (+1
+  read), so a start and a space deletion serialize (tests: both commit
+  orders); fact application reads the
   entitlement space and skips a deleted one (test: a delayed fact, ended
   and holding, after a successful deletion);
 - the start, with its cases in the spec's order (a `pending` before an
@@ -715,8 +695,9 @@ Build paymentus `space-products` (R32):
   Stripe idempotency key and a maximum-length space ID fits G7's limit
   (tests: two buyers check out and retry concurrently; a 128-character space
   ID through creation, lookup and retry); the generation is `n`, allocated by every
-  checkout and by the support command, and a fact without a `ref` is
-  refused and alerted;
+  checkout (the support command refuses space-product subscriptions until
+  sneat-co/backstage#915), and a fact without a `ref` is refused and
+  alerted;
 - after `Ready`, the start answers `processing`, and expiry applies only
   before `Ready` and only on Stripe's confirmation for that session and ref
   (its `checkout.session.expired` event, or a start's re-read showing
@@ -730,8 +711,7 @@ Build paymentus `space-products` (R32):
   plan, and otherwise deletes them with the space, so `ext/paymentus`
   records are never orphaned;
 - the entitlement-changed hook for products, called in every transaction
-  that creates or changes E, the support command's allocation included
-  (paymentus AC change-hook-on-every-write).
+  that creates or changes E (paymentus AC change-hook-on-every-write).
 
 Sneat App adopts the same record in place of its R1; DataTug migrates later.
 Tests: the feature's ACs, in the emulator and Stripe TEST. This task also
