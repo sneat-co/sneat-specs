@@ -276,10 +276,11 @@ In `sneat-work/backend` (R29), build:
   user for whom a space becomes counted again.
 - **The active-space setting.** A settings route that changes a Free user's
   active space at most once per UTC month (feature REQ active-space), with
-  its UI in task 12: it reads the user, R-C, E, the status-correction space
-  records and the target's R-D; the current space and a Pro user are no-ops;
-  an archived, uncounted or capped target is refused without using the
-  month's change; a second change in the month is refused with
+  its UI in task 12: it reads the user, R-C, E, the target's space record
+  and R-D, and the status-correction space records; the current space and a
+  Pro user are no-ops; a target ineligible as a first selection (archived,
+  neither counted nor an allowed solo space, or capped) is refused without
+  using the month's change; a second change in the month is refused with
   `active_space_change_used`.
 - **The status hook in a batch.** Core calls `StatusChanged` for each member
   of a fan-out batch through one shared view; the policy reads R-D through
@@ -671,8 +672,10 @@ reviewed as code:
   halving on a size or deadline failure;
 - each batch reads every member first, then calls `StatusChanged` for each
   member through one shared transaction view, and merges updates to the same
-  document into one write (core AC archive-batch-shares-one-view); a
-  title-only change calls no hook (core AC rename-calls-no-status-hook);
+  document into one write (core AC archive-batch-shares-one-view); every
+  revision's chain, a rename's included, calls the hook for every member,
+  so a superseded chain's work is finished (core AC
+  rename-supersedes-archive);
 - guards: a task acts only once the space shows its revision (retrying until
   5 minutes old, never finishing early); a newer revision stops it; a cursor
   ahead of the task's means the batch already committed, and it stops;
@@ -710,9 +713,11 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
   subscription is drained to the cutoff (end of M plus 5 minutes: no
   undelivered message, or the oldest published after it) and no delivery
   incident holds M (feature REQ monthly-activity: incidents from dead-letter
-  alerts and from a primary backlog older than 1 day, each holding the UTC
-  months of its rows until each row is confirmed by `action_id` and month),
-  else `incomplete`; a month in
+  alerts, each holding the UTC months of its rows until each row is
+  confirmed by `action_id` and month, and from a primary backlog older than
+  1 day, holding the months of its publish-time window until it drains
+  with no message past retention), and the replay subscription holds no
+  message not yet recorded in an incident, else `incomplete`; a month in
   `activeMonths` is confirmed however old; an absent month is a phantom
   unless `activeMonths` is full and the month predates its oldest entry, or
   R-D is gone: then `unverifiable`; a replayed dead-letter row reruns the
@@ -771,7 +776,10 @@ Tests, with fakes for both sinks and an injected clock:
   `action_id`: a January dead letter with only the December row present
   keeps January open; a known January incident leaves a drained December
   final; a primary backlog past 1 day with forwarding broken opens an
-  incident; a refused request in an archived space reads nothing beyond the
+  incident, which closes once the backlog drains with its age below 7 days
+  and stays open when it reached 7 days; a drained primary with one
+  December dead letter whose alert is delayed keeps December `incomplete`,
+  and once that message is recorded as January, December may close; a refused request in an archived space reads nothing beyond the
   space;
 - a BigQuery dry run of the report query records the bytes scanned, so a
   query that stops pruning fails the test;

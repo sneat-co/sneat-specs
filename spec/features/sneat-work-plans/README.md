@@ -380,16 +380,20 @@ month, a UTC month (R48) (PROPOSED, OQ-13). A settings change records
 active space.
 
 **The settings route** (backend, in one transaction) reads the user record,
-R-C, E (skipped when `entitlementSpaceID` is `""`), the space records of the
-user's other candidate or archived work-space briefs (the status correction,
-REQ billable-gate), and the target T's R-D. Then, in order:
+R-C, E (skipped when `entitlementSpaceID` is `""`), the target T's space
+record and R-D, and the space records of the user's other candidate or
+archived work-space briefs (the status correction, REQ billable-gate), so an
+archive whose fan-out has not reached the user is seen. Then, in order:
 
 - T equal to the current valid `activeSpaceID`, or a user whose E holds, is a
   no-op: nothing is written and the monthly change is not used.
-- T is refused, writing nothing, with `space_archived` if T is archived,
-  `pro_required` if T is not one of the user's counted memberships, and
-  `free_member_cap` if the user is not in T's first nine. A refused target
-  does not use the monthly change.
+- T is refused, writing nothing, unless it is eligible as for a first
+  selection (above): `space_archived` if T's space record is not active;
+  `pro_required` if T is neither one of the user's counted memberships nor
+  a solo, non-archived space of the user while they have no counted
+  membership; `free_member_cap` if T is counted and the user is not in its
+  first nine (a solo T has no rank check). A refused target does not use the
+  monthly change.
 - A second change in the same UTC month is refused with
   `active_space_change_used` (403), naming the month the next change is
   allowed.
@@ -483,8 +487,10 @@ only decides and returns Work's own record updates.
   than one counted membership has S paused (REQ active-space). A member
   is skipped only when its R-W in S **and** in each of S's ancestors in the
   member's tree already match the corrected state (`counted` and `basis`);
-  the brief's `status` alone never decides the skip. It
-  never refuses.
+  the brief's `status` alone never decides the skip. Core calls it on every
+  fan-out revision, a rename's included, also when the brief already shows
+  the space's status, so a chain superseded mid-way is finished by the next
+  one. It never refuses.
 
 #### REQ: concurrency-and-convergence
 
@@ -1070,16 +1076,31 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   cutoff for month M is the end of M plus 5 minutes. The report for
   M runs on or after the 2nd of M+1 (UTC), and only when the BigQuery
   subscription is drained up to the cutoff (it has no undelivered message,
-  or its oldest undelivered message was published after the cutoff) and
-  no **delivery incident** holds M. An incident is opened by every
+  or its oldest undelivered message was published after the cutoff), the
+  dead-letter replay subscription holds no message that is not yet
+  recorded in an incident with its UTC month (so a dead letter whose alert
+  is still on its way holds every open month), and no **delivery
+  incident** holds M. An incident is opened by every
   dead-letter alert and by every alert that the primary subscription's
   oldest undelivered message is older than 1 day (well inside its 7-day
   retention, so a row cannot expire unnoticed even if forwarding fails).
-  The operator records each incident's rows and their UTC months as they
-  are pulled; an incident holds a month while one of its rows from that
-  month is not confirmed in the base table by `action_id` **and** that
-  month (a row of the same action from another month does not count), and
-  an incident whose months are still unknown holds every open month. A
+
+  - **A dead-letter incident.** The operator pulls its messages from the
+    replay subscription and records each row's `action_id` and UTC month.
+    It holds a month while one of its rows from that month is not confirmed
+    in the base table by `action_id` **and** that month (a row of the same
+    action from another month does not count). A message already recorded
+    as January leaves a drained December free to close.
+  - **A primary-backlog incident.** Its rows cannot be pulled: the primary
+    is a BigQuery export subscription. It records the publish-time window
+    from the oldest undelivered message's publish time at the alert to the
+    time the backlog drains, and holds every UTC month from that of the
+    window's start minus 5 minutes to that of its end. It closes when the
+    subscription has drained and the oldest-undelivered-age metric stayed
+    below the 7-day retention for the whole window, so no message expired;
+    a message dead-lettered meanwhile is covered by its own dead-letter
+    incident. If expiry cannot be excluded, it never closes.
+  - An incident whose months are still unknown holds every open month. A
   January incident therefore never holds a December that has drained.
   Otherwise the report says `incomplete` and is rerun; an incident whose
   rows expired unconfirmed keeps its months open. Direct writes do not
@@ -1625,7 +1646,7 @@ apart from document writes.
 | Billable action, Free actor | **+5**: as Pro, plus the user record; **+k** space records (status correction), typically 1 to 2, one per other candidate or archived work-space brief; 4 read rounds. **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or retried | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
 | Any E write (Paymentus: checkout start, `Ready`, `Refused`, expiry, Fact, reversal) | Paymentus: E and its own; the hook: R-C (**+1**) when E is new, the payer changes, or whether E holds changes; otherwise **0** | Paymentus: E; the hook: R-C (**+1**) when it reads it (the first checkout start sets `entitlementSpaceID`) | 1 `WorkPlanSync` when whether E holds changes |
-| Change the active space (settings) | **+3 to 4**: the user record, R-C, E (when set), T's R-D; **+k** space records (status correction) | **1** (R-C); 0 on a no-op or refusal | 0 |
+| Change the active space (settings) | **+4 to 5**: the user record, R-C, E (when set), T's space record and R-D; **+k** space records (status correction) | **1** (R-C); 0 on a no-op or refusal | 0 |
 | `WorkPlanSync` batch of 200 spaces | **403**: R-C, the user, E, and the R-W and R-D of each of 200 work-space briefs | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
 | Archive or restore (core fan-out) | per member: R-C, E, the member's R-W in S and in each of S's ancestors (the skip check); per batch, once: the R-D of each space whose counted state changes for any member | per member: R-W of each changed space; R-C when the active space changes; per batch, once: the R-D of each changed space (all members' deltas merged) | core's chain |
 | Delete the last member's space | R-D, R-W and the member's R-C | 3 (R-W and R-D deleted; R-C without S in `soloSpaceIDs` or `activeSpaceID`) | 0 |
@@ -2321,14 +2342,24 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **When** Backend is archived, the fan-out finishes, and Backend is restored
 **Then** after the archive Backend's R-D has `counts.free` 0 and no `freeMembers`, and Engineering's has `counts.free` 5 with exactly the five `freeMembers`, each R-D written once in the batch; after the restore both R-D records are exactly as before the archive
 
+**Scenario:** superseded chains
+**Given** the same five members, with fan-out batches of 2
+**When** (1) Backend is archived and renamed after the archive's first batch; and (2) separately, Backend is archived, Ana accepts an invitation elsewhere before the fan-out reaches her (her grant corrects her Backend and Engineering R-W), and Backend is restored before any fan-out reaches her
+**Then** once the last chain finishes, both R-D records hold exactly the counts and `freeMembers` of Backend's final status, in both cases
+
 ### AC: active-space-settings-change
 
 **Requirements:** sneat-work-plans#req:active-space
 
 **Scenario:** changing the active team in settings
-**Given** Ana (Free) has counted [TeamA, TeamB], TeamA active, is 10th in TeamC's join order, and has not changed her active space this UTC month
-**When** she picks TeamA, then the archived TeamD, then TeamC, then TeamB, then TeamA again
-**Then** TeamA is a no-op; TeamD is refused with `space_archived` and TeamC with `free_member_cap`, none of which uses her change; TeamB becomes active and R-C records the current UTC month; and the last change is refused with `active_space_change_used`, naming the next month
+**Given** Ana (Free) has counted [TeamA, TeamB, TeamC], TeamA active, is 10th in TeamC's join order, is also in Engineering (shadowed by her team under it), and has not changed her active space this UTC month; TeamD was archived a moment ago and its fan-out has not reached her brief
+**When** she picks TeamA, then TeamD, then TeamC, then Engineering, then TeamB, then TeamA again
+**Then** TeamA is a no-op; TeamD is refused with `space_archived` (read from its space record), TeamC with `free_member_cap` and Engineering with `pro_required`, none of which writes R-C or uses her change; TeamB becomes active and R-C records the current UTC month; and the last change is refused with `active_space_change_used`, naming the next month
+
+**Scenario:** two solo spaces
+**Given** Ben (Free) has no counted membership and two solo, active spaces, Draft1 selected
+**When** he picks Draft2 in settings
+**Then** Draft2 becomes active with no rank check, and the change uses his month
 
 ### AC: restored-child-shadows-parent-at-once
 
