@@ -669,9 +669,12 @@ Build paymentus `space-products` (R32):
   deletion at each of the command's pauses; a rerun after a lost create
   response, past the idempotency window, binds the existing subscription;
   a rerun after a confirmed failure, its cleanup and the space's deletion
-  stops without creating; a rerun with a different customer after the
-  idempotency window finds the first subscription by the ref search and
-  stops; a rerun after its first `incomplete` fact sees
+  stops without creating; a rerun takes no customer and derives it from
+  `pending.payerSpaceID` (tests: a crash before the first create, rerun,
+  creates under the original customer only; after the idempotency window,
+  with the first create's response lost and its fact delayed, the rerun
+  binds the existing subscription; an unresolvable payer space stops
+  before creating); a rerun after its first `incomplete` fact sees
   `plan.ref` and creates nothing, and a fresh allocation is refused while
   the plan is `incomplete` or holds); fact application reads the
   entitlement space and skips a deleted one (test: a delayed fact, ended
@@ -865,8 +868,9 @@ Tests, with fakes for both sinks and an injected clock:
   different `insertId`s;
 - a committed December action retried in January is a replay: no January
   row, `activeMonths` unchanged;
-- the report: a month whose first UTC day's partition has expired is
-  flagged `not_retained`, never final, while R-D still lists it; a pending
+- the report: a month any of whose UTC days is past the table's 730-day
+  partition expiry (the same setting the table uses, with a leap-year
+  boundary fixture) is flagged `not_retained`, never final, while R-D still lists it; a pending
   December message blocks December while a January-only backlog does not; with that message the space's first
   December action, Pub/Sub's acceptance lets `activeMonths` gain December
   while BigQuery is still empty, the report stays incomplete, and the

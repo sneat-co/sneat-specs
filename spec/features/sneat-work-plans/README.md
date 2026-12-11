@@ -1171,7 +1171,8 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   January incident therefore never holds a December that has drained.
   Otherwise the report says `incomplete` and is rerun; an incident whose
   rows expired unconfirmed keeps its months open. A month any of whose UTC
-  days is past the 24-month partition expiry is reported `not_retained`,
+  days is past the table's 730-day partition expiry (the same setting, so
+  leap days count) is reported `not_retained`,
   never as final, so a historical rerun cannot return a partial month as
   complete. Direct writes do not
   pass through Pub/Sub and need no check. The operator owns
