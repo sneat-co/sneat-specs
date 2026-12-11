@@ -647,17 +647,21 @@ transaction, server-side, with no client value deciding the outcome. All its
 reads happen in `PrepareWrite`, before any write.
 
 **Reads.** The runner has already read the space, including its `status` and
-`ancestorSpaceIDs`. Then two `GetMulti` calls, both before any write:
+`ancestorSpaceIDs`. Each later read depends on the one before, so the gate
+reads in up to four rounds, all in `PrepareWrite`, before any write:
 
-1. 3 documents: the actor's plan record (R-C), S's R-D and the actor's R-W
-   in S;
-2. the entitlement E (at R-C's `entitlementSpaceID`). **A Free actor** adds
-   the user record (briefs, for the counted set) and the space records of
-   their candidate memberships other than S and of their archived briefs
-   (typically 1 to 2 documents).
+1. `GetMulti` of 3 documents: the actor's plan record (R-C), S's R-D and the
+   actor's R-W in S;
+2. the entitlement E, at R-C's `entitlementSpaceID`. If E holds, reading
+   stops here;
+3. **a Free actor only:** the user record (briefs, for the counted set);
+4. **a Free actor only:** `GetMulti` of the space records of their
+   candidate memberships other than S and of their archived work-space
+   briefs, `k` documents.
 
-A Pro actor's action reads 4 documents beyond the space; a Free actor's,
-typically 6 to 7.
+A Pro actor's action reads 4 documents beyond the space, in 2 rounds; a Free
+actor's reads `5 + k`, in 4 rounds. `k` is the number of those briefs:
+typically 1 to 2, more for a user who lapsed from Pro with many teams.
 
 **Then, in order:**
 
@@ -667,9 +671,9 @@ typically 6 to 7.
    The space record is authoritative, so this holds while the archive's member
    batches are still running.
 4. **R-D missing:** refused with `work_state_missing`, and logged.
-5. **Retries** need no gate step: the module's item IDs are derived from the
-   mutation ID (REQ monthly-activity), so a retried create finds its items
-   and changes nothing, and the month record is unchanged.
+5. **Retries** need no gate step here: the module's item IDs are derived
+   from the mutation ID (REQ monthly-activity). A worker that recognises a
+   replay reports it, and the gate's apply then writes nothing (below).
 6. **The actor's own view, corrected in memory:**
    - **Plan.** If the actor's R-W in S is counted and its `basis` differs from
      their current plan (whether E holds), the corrected R-W and R-D are computed.
@@ -695,6 +699,12 @@ write-gate-port): missing mutation ID 400;
 `pro_required`, `free_member_cap`, `space_archived` and
 `operation_unclassified` 403; `work_maintenance`, `work_state_missing` and
 `write_gate_unavailable` 503.
+
+**On a replay** (the worker reports that every item it would create already
+exists, core REQ write-gate-port), `ApplyWrite` is skipped: no `activeMonths`
+change, no audit row, no selection or correction write. A December action
+whose response was lost and that is retried on 1 January therefore does not
+make January active.
 
 **On allow** (`ApplyWrite`, after the worker), in the same transaction, the
 gate adds the month to R-D `activeMonths` if missing and publishes the audit row (REQ monthly-activity), the selection
@@ -884,7 +894,11 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   1. publish to the Pub/Sub topic, bounded at 1 second;
   2. on a publish error or timeout, write the same row directly to
      `sneat_work.billable_actions` with BigQuery `tabledata.insertAll`,
-     `insertId` = `action_id`, bounded at 1.5 seconds.
+     bounded at 1.5 seconds. It succeeds only when the call returns and its
+     per-row `insertErrors` is empty; an HTTP 200 with a row error is a
+     failure. `insertId` is `action_id` plus the row's UTC month, so
+     BigQuery's best-effort dedup can never drop a later month's row of the
+     same action.
 
   When both fail, the outcome depends on R-D, which the gate already holds
   (R49):
@@ -925,8 +939,8 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   is absent; the only cost is one 503 and a retry.
 - **Duplicates from failover.** A publish that timed out but was delivered,
   followed by the direct write, leaves two rows with one `action_id`.
-  insertAll's `insertId` removes repeats only on a best-effort basis; the
-  removal by `action_id` covers the rest, as it does for Pub/Sub redelivery
+  insertAll's `insertId` removes repeats only on a best-effort basis and only
+  within a month; the removal by `action_id` covers the rest, as it does for Pub/Sub redelivery
   and reruns.
 - **One schema.** Both paths send the same row, built by one function; a
   test checks that the Pub/Sub message and the insertAll row are identical.
@@ -950,9 +964,24 @@ and kept 24 months by partition expiry (R50; former OQ-21).
   R-D by ID (1 read per candidate space) and checking `activeMonths`. A pair
   not in `activeMonths` is a phantom and is not billed. Phase 2 charges the
   confirmed pairs through Paymentus metering (REQ business-usage-report).
+- **When a month's report is final.** Rows Pub/Sub accepted can still be
+  in the subscription's backlog or the dead-letter topic. The report for
+  month M runs on or after the 2nd of M+1 (UTC), and only when the BigQuery
+  subscription's backlog is empty and the dead-letter topic holds no row
+  from M; otherwise it reports `incomplete` and is rerun. The operator owns
+  dead-letter replay. A row replayed after a final report reopens that
+  month: the report is rerun, and phase 2 sends the difference as Paymentus
+  late units (paymentus `metered-billing` REQ period-close).
+- **Confirmation horizon.** `activeMonths` holds 12 months, so a candidate
+  month older than that cannot be confirmed. A candidate whose R-D no longer
+  exists (the space was deleted) cannot be confirmed either. Both are
+  reported as `unverifiable`, never billed automatically; the audit rows
+  stay for 24 months.
 - **A retry across midnight.** A December attempt that wrote its row and
-  failed, retried and committed in January, leaves rows in both months, so
-  each month's report counts the action. Billing is per `(space, month)`
+  failed to commit, retried and committed in January, leaves rows in both
+  months, so each month's report counts the action. (A December action that
+  committed and is retried in January is a replay and writes no January
+  row.) Billing is per `(space, month)`
   and confirmed against `activeMonths`, so nothing is charged wrongly; at
   most December's action count is one higher.
 - **Refused actions** get no row. Logging them with `outcome:"refused"` is
@@ -965,13 +994,29 @@ and kept 24 months by partition expiry (R50; former OQ-21).
 
 **Retries.** Each billable operation carries a
 client-generated **mutation ID**, generated once per user intent, reused on
-every retry, and refused with 400 when missing. Modules derive the IDs of the
-items they create from it, `base62(sha256(actorID | mutationID | i))`, cut to
-the module's ID length, where `i` is the item's index in the request. A
-retried create then finds its items already in the parent document and
-changes nothing, and returns the same IDs; the month is already in
-`activeMonths`. The actor is part of the derivation, so two users can never
-collide. Updates are written as absolute values, so a repeat changes nothing.
+every retry, and refused with 400 when missing.
+
+- **Derived IDs.** Modules derive the IDs of the items they create from it,
+  `base62(sha256(actorID | mutationID | i))`, where `i` is the item's index
+  in the request, at least 8 characters (about 47 bits), so two distinct
+  intents do not collide in practice. Existing items keep their IDs. The
+  actor is part of the derivation, so two users can never collide.
+- **Replay.** A retried create finds its items already present, changes
+  nothing, returns the same IDs, and reports a replay to the runner (core
+  REQ write-gate-port), so the gate writes no activity and no audit row.
+  A retry of an attempt that never committed is not a replay: it is applied
+  and billed in the month it commits.
+- **Client-sent IDs** (scrum tasks, list items): an existing item at that ID
+  is a replay only if its content matches the request; otherwise the create
+  is refused with 409 `item_id_conflict`, and the client makes a new ID. It
+  is never silently replaced or dropped.
+- **Updates, moves, reorders and deletes** are last-writer-wins, as today:
+  a retried update re-applies its absolute values. If another user edited
+  the item in between, the retry overwrites that edit, exactly as the
+  original request arriving late would. No module has version
+  preconditions today, and adding them is out of scope. A retried delete of
+  an absent item is a replay.
+
 The modules' current ID generation and the change each needs are in plan
 task 7.
 
@@ -1208,8 +1253,13 @@ loaded in parallel without blocking the list:
 
 One read cannot serve both without copying Paymentus's entitlement into
 Sneat Work's record, which R32 rules out. Firestore rules authorise both from
-the path and the document itself (R-C by the `uid` in its path, E by its
-`payerUserID`), so neither adds a rules `get`.
+the path and the document itself, so neither adds a rules `get`: R-C by the
+`uid` in its path; E by `plan.payerUserID` or, for a pending-only checkout,
+`pending.payerUserID` (read with defaults, so a missing `plan` does not deny
+the read). A Free user who never started a checkout has no E: the read of
+an absent E is allowed (`resource == null`), returns nothing, and shows no
+Pro label. It reveals only that no product record exists at a path the
+reader already knows.
 
 **Parent names.** Briefs carry only `parentSpaceID` (R33, R34). The list shows
 a team's parent chain ("Backend · Engineering · Acme") only where those
@@ -1431,7 +1481,7 @@ apart from document writes.
 | Refused grant | as above, up to the refusal | 0 | 0 |
 | Removal | **+3**: R-C, S's R-D, the leaver's R-W. **+2** on shared→solo (the remaining member's R-C and R-W). **+2 per space that becomes counted again** | **+3**: R-C, R-D, the R-W delete. **+2** on shared→solo. **+2 per space that becomes counted again** | 0 |
 | Billable action, Pro actor | **+4**: R-C, R-D, R-W, E. **+1** space read in `RunModuleSpaceWorkerNoUpdates` | **0**; **+1** (R-D `activeMonths`) on S's first action of the month. **+2** on an actor correction (R-W, R-D). **1** Pub/Sub publish (a BigQuery row) per attempt, before the commit; on failover, **+1** direct BigQuery write | 0 |
-| Billable action, Free actor | **+5**: as Pro, plus the user record; **+1 to 2** space records (status correction). **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
+| Billable action, Free actor | **+5**: as Pro, plus the user record; **+k** space records (status correction), typically 1 to 2, one per other candidate or archived work-space brief; 4 read rounds. **+1** in `RunModuleSpaceWorkerNoUpdates` | as Pro, **+1** R-C when the action selects the active space | 0 (1 when a stale sync is seen) |
 | Billable action, refused or retried | the same reads as allowed, up to the step that decides | 0 | 0 (1 when a stale sync is seen) |
 | Pro fact (Paymentus) | Paymentus: E and its own; the hook: R-C (**+1**) | Paymentus: E; the hook: R-C (**+1**) | 1 `WorkPlanSync` |
 | `WorkPlanSync` batch of 200 spaces | **402**: the user, E, and each space's R-W and R-D | up to 400 (R-W and R-D per corrected space) + 1 (R-C) | 1 continuation |
@@ -1769,7 +1819,12 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** a retry after a lost response
 **Given** a list-item create with mutation ID m1 committed and created item `i1`, but the response was lost
 **When** the client retries with m1 and the same payload
-**Then** the item ID is derived from m1, so the worker finds `i1` already in the list and adds nothing; the response carries `i1`; and R-D is unchanged
+**Then** the item ID is derived from m1, so the worker finds `i1` already in the list, adds nothing and reports a replay; the response carries `i1`; R-D is unchanged and no audit row is written
+
+**Scenario:** a committed December action retried in January
+**Given** Ana's list-item create with m2 committed at 2026-12-31T23:59:50Z, its response was lost, and Backend has no January action
+**When** the client retries m2 at 2027-01-01T00:00:05Z
+**Then** the worker reports a replay; `activeMonths` does not gain "2027-01" and no January row is written; whereas a December attempt of m3 that failed to commit, retried in January, is applied, adds "2027-01" and writes a January row
 
 ### AC: conflicting-mutation-id
 
@@ -1805,7 +1860,7 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** Pub/Sub unavailable
 **Given** a fake Pub/Sub publisher, a fake BigQuery writer and the failover metric, and Ana's standups
 **When** (a) the publish succeeds; (b) the publish fails and the direct write succeeds; (c) both fail, and the current month is not in Backend's `activeMonths`; (d) both fail, and the month is already in `activeMonths`; (e) the publish times out after 1 second but is delivered, and the direct write succeeds
-**Then** (a) one row arrives through Pub/Sub, with no direct write and no failover counted; (b) one row arrives through the direct write, identical to the Pub/Sub message, the action commits, and `direct_ok` is counted; (c) the action fails with 503 `audit_unavailable`, nothing commits, and `both_failed` is counted; (d) the action commits with no row, an ERROR log carries `action_id`, `space_id`, `user_id` and `operation`, and `work_audit_write_failed` is counted; (e) two rows carry one `action_id` and the dedup leaves one
+**Then** (a) one row arrives through Pub/Sub, with no direct write and no failover counted; (b) one row arrives through the direct write (an insertAll answer of HTTP 200 with a per-row error counts as a failure, as in (c) or (d)), identical to the Pub/Sub message, the action commits, and `direct_ok` is counted; (c) the action fails with 503 `audit_unavailable`, nothing commits, and `both_failed` is counted; (d) the action commits with no row, an ERROR log carries `action_id`, `space_id`, `user_id` and `operation`, and `work_audit_write_failed` is counted; (e) two rows carry one `action_id` and the dedup leaves one
 
 **Scenario:** two first actions of a month at once (R49)
 **Given** Backend's `activeMonths` lacks the current month, and A and B both read that R-D
@@ -1834,10 +1889,10 @@ Phase and plan task for each AC are in § Rehearse Integration.
 
 **Requirements:** sneat-work-plans#req:monthly-activity
 
-**Scenario:** a stray audit row (phase 2)
+**Scenario:** a stray audit row
 **Given** Frontend has a December audit row from an action whose transaction never committed, no other December action, and R-D `activeMonths` without "2026-12"
 **When** the December billing report runs
-**Then** Frontend is a candidate from BigQuery, its R-D is read by ID, December is not in `activeMonths`, and Frontend is not charged
+**Then** Frontend is a candidate from BigQuery, its R-D is read by ID, December is not in `activeMonths`, the report excludes it, and (phase 2) Frontend is not charged
 
 ### AC: test-live-isolated
 
@@ -2053,7 +2108,12 @@ Phase and plan task for each AC are in § Rehearse Integration.
 **Scenario:** brief catch-up after a lapse (R28)
 **Given** Backend has 9 Free members and Pro member Ben, who joined first; Ben's Pro lapses and his `WorkPlanSync` is held back; Ben stays idle
 **When** Chloe, ninth by `(joinedAt, uid)`, posts during the hold; then the sync is released and she posts again
-**Then** her post during the hold is saved (catch-up is allowed); after the sync, Ben is in the first nine and Chloe is refused with `free_member_cap`; and a hold past 10 minutes made her post enqueue a replacement sync
+**Then** her post during the hold is saved (catch-up is allowed); after the sync, Ben is in the first nine and Chloe is refused with `free_member_cap`; while Ben stays idle, the queue retries the held task and the oldest-task alert fires after 10 minutes
+
+**Scenario:** self-healing by the stale user
+**Given** Ben's `WorkPlanSync` has been held for more than 10 minutes
+**When** Ben himself posts in Backend
+**Then** his post enqueues a replacement sync, because his own R-C shows `syncedRev` below `sync.rev`
 
 ### AC: partial-refunds-reach-full
 

@@ -141,7 +141,10 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 - maintenance refusals for marked spaces and named trees;
 - restore refused under an archived parent; the status fan-out is task 22;
 - an `ApplyWrite` error (including a timed-out external publish) aborts the
-  transaction and returns its typed status;
+  transaction and returns its typed status; a worker's `Replayed` outcome
+  skips `ApplyWrite` (core AC replay-skips-apply);
+- the maintenance pass for the product's cutover job, scoped to the named
+  roots (core AC cutover-job-passes-maintenance);
 - the deferred cleanup outcome;
 - `SwitchTeam` preparing removal and grant against one in-memory view;
 - the Club squads backfill (no `inheritUpward`).
@@ -186,8 +189,11 @@ Implement sneat-core-modules `space-hierarchy-and-admission`:
 
 - **Rules.** No inherited-access rule: propagated members are ordinary
   members (R35). R-C readable by the `uid` in its path; E readable by its
-  `plan.payerUserID` or a member of its entitlement space, with no rules
-  `get`; no client writes to either.
+  `plan.payerUserID` or `pending.payerUserID` (read with defaults), and an
+  absent E readable (`resource == null`), all with no rules `get`; a member
+  of the entitlement space may read it with one rules `get` (Sneat App); no
+  client writes to either. Emulator tests: a Free user with no E, a
+  pending-only checkout, a payer, and a non-payer refused.
 - **Indexes.** `parentSpaceID` and `ancestorSpaceIDs` on spaces; the
   no Work index: every Work record is read by ID.
 - **Exemptions.** R-D `freeMembers.*`. No TTL.
@@ -243,8 +249,12 @@ restore sequences.
 - Register meetingus and listus classifications, and every other module write
   route mounted on the Sneat Work host.
 - **Item IDs derived from the mutation ID** (feature REQ monthly-activity, R42),
-  through one core helper, `DerivedItemID(actorID, mutationID, i, length)`,
-  next to `dal4spaceus.GenerateNewSpaceModuleItemKey`. Found today (all random
+  through one core helper, `DerivedItemID(actorID, mutationID, i, length)`
+  with `length` at least 8, next to
+  `dal4spaceus.GenerateNewSpaceModuleItemKey`. Each worker returns
+  `Replayed` with the existing IDs when every item it would create already
+  exists. Where the client sends the ID, an existing item at it is a replay
+  only if its content matches; otherwise 409 `item_id_conflict`. Found today (all random
   except where the client sends an ID; all but lists are entries inside a
   parent document, so a retry checks the parent's array):
   - scrum task add (meetingus `scrumus/facade4scrumus/add_task.go:58-66`):
@@ -265,7 +275,10 @@ restore sequences.
     applied.
   - list create (`facade4listus/list_create.go:44-61`), its own document:
     `random.ID(2)`; a retry fails with "duplicate title". Fix: derive the
-    list ID, and return success when the document exists.
+    list ID with 8 characters (existing lists keep theirs), and return
+    `Replayed` when the document exists. Test two distinct intents forced to
+    the same derived ID by a stubbed hash: the second is not dropped (the
+    stub is the only way to collide at 8 characters).
   - movie watch (`movie_watch.go:60`): server-side `random.ID(12)`. Fix:
     derive.
   - list template apply: already idempotent through its receipt
@@ -297,8 +310,12 @@ restore sequences.
 
 **Id:** task-8
 **Verifies:** sneat-work-plans#ac:maintenance-refuses-work-writes, sneat-work-plans#ac:cutover-user-across-two-trees, sneat-work-plans#ac:cutover-leaves-club-untouched, sneat-work-plans#ac:checkout-off-until-cutover
-**Depends-On:** 5, 7, 9, 12
+**Depends-On:** 5, 7, 9, 12, 23, 24
 **Status:** planning
+
+Tasks 23 (the audit pipeline) and 24 (contact details) must be deployed and
+verified first: otherwise every first action of a month would answer 503, or
+company memberships would be propagated before the contact restriction holds.
 
 The exact window (feature REQ cutover states its invariants):
 
@@ -310,7 +327,10 @@ The exact window (feature REQ cutover states its invariants):
    with the old configuration serves traffic.
 5. Global pass, idempotent: mark the approved spaces and set `inheritUpward`
    on roots; propagate existing memberships upward through core's standard
-   path; per user, write R-C (`entitlementSpaceID`, `soloSpaceIDs`, the active
+   path, with the cutover job's maintenance pass for the approved roots (core
+   REQ policy-required-for-marked-spaces); the rehearsal (step 2) includes a
+   genuinely missing ancestor membership while a user's grant to the same
+   ancestor is refused; per user, write R-C (`entitlementSpaceID`, `soloSpaceIDs`, the active
    space, `sync.rev` 0); per membership, R-W (`joinedAt` from the member
    contact's `createdAt`, else the space's; ties by `uid`; `basis` from E);
    per space, R-D. Delete every R-W whose user is no longer a member, and
@@ -383,8 +403,9 @@ limits file, and add the CI test that fails on drift.
 
 - The refusal sheet, with switch through `SwitchTeam`.
 - Intent kept with its mutation ID, and resumed after checkout.
-- Paused and setting-up states, and the home summary (1 read, including rules
-  reads).
+- Paused and setting-up states, and the home page: the spaces list from 1
+  read, then the plan labels from 2 more reads by ID (R-C and E), including
+  rules reads, measured separately.
 - The dunning banner and "Pro until".
 
 ### Task 13: Pricing page
@@ -546,7 +567,7 @@ transition's commit is visible.
 ### Task 23: The BigQuery audit of billable actions
 
 **Id:** task-23
-**Verifies:** sneat-work-plans#ac:audit-row-before-commit, sneat-work-plans#ac:monthly-totals, sneat-work-plans#ac:audit-failover, sneat-work-plans#ac:utc-month-boundary
+**Verifies:** sneat-work-plans#ac:audit-row-before-commit, sneat-work-plans#ac:monthly-totals, sneat-work-plans#ac:audit-failover, sneat-work-plans#ac:utc-month-boundary, sneat-work-plans#ac:phantom-audit-row-not-billed
 **Depends-On:** 1, 6
 **Status:** planning
 
@@ -554,8 +575,9 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
 
 - the `AuditSink` interface in `sneat-work/backend`, written from the gate's
   `ApplyWrite` before the commit (R45): Pub/Sub first, bounded at 1 second;
-  on an error or timeout, the same row by BigQuery `tabledata.insertAll`
-  with `insertId` = `action_id`, bounded at 1.5 seconds. When both fail:
+  on an error or timeout, the same row by BigQuery `tabledata.insertAll`,
+  bounded at 1.5 seconds, successful only with an empty per-row
+  `insertErrors`, and `insertId` = `action_id` plus the row's UTC month. When both fail:
   if the current UTC month is already in the R-D `activeMonths` read in
   that attempt, log at ERROR (`action_id`, `space_id`, `user_id`,
   `operation`), increment `work_audit_write_failed` and commit (R49);
@@ -566,7 +588,10 @@ Feature REQ monthly-activity, R43 to R45, R48, R49:
 - the billing report query: a half-open UTC range on `occurred_at` over the
   base table (pruned), repeats removed after the filter, each candidate
   space-month confirmed against R-D `activeMonths` (1 read per candidate
-  space);
+  space); the report runs on or after the 2nd of M+1 and only with an empty
+  subscription backlog and no dead-letter row from M, else `incomplete`;
+  candidates beyond 12 months or with no R-D are `unverifiable`; a replayed
+  dead-letter row reruns the month;
 - the Pub/Sub and BigQuery adapters in sneat-go, wired like
   `pkg/modules/aicloud/telemetry.go` with the REST `google.golang.org/api`
   services (wire only);
@@ -593,6 +618,16 @@ Tests, with fakes for both sinks and an injected clock:
   failing; B answers 503 and commits nothing, and B's retry commits with
   the ERROR log once A has added the month;
 - both writers produce identical rows (one schema);
+- an insertAll answer of HTTP 200 with a per-row error is a failure (R49
+  then decides); one action's December and January rows both land, with
+  different `insertId`s;
+- a committed December action retried in January is a replay: no January
+  row, `activeMonths` unchanged;
+- the report: `incomplete` with a backlog or a dead-letter row, a phantom
+  candidate excluded, a deleted space `unverifiable`, and a late replayed
+  row reopening a final month;
+- a BigQuery dry run of the report query records the bytes scanned, so a
+  query that stops pruning fails the test;
 - the month boundary, with `TZ=America/Los_Angeles`: an action at
   2026-12-31T23:59:59Z is December in `occurred_at`, the view's `month`,
   the December report and `activeMonths`; one at 2027-01-01T00:00:00Z is
