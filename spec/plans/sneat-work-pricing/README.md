@@ -669,7 +669,9 @@ Build paymentus `space-products` (R32):
   deletion at each of the command's pauses; a rerun after a lost create
   response, past the idempotency window, binds the existing subscription;
   a rerun after a confirmed failure, its cleanup and the space's deletion
-  stops without creating); fact application reads the
+  stops without creating; a rerun after its first `incomplete` fact sees
+  `plan.ref` and creates nothing, and a fresh allocation is refused while
+  the plan is `incomplete` or holds); fact application reads the
   entitlement space and skips a deleted one (test: a delayed fact, ended
   and holding, after a successful deletion);
 - the start, with its cases in the spec's order (a `pending` before an
