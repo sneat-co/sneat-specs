@@ -14,6 +14,7 @@ Feature specifications for this project.
 | [Guardian Consent](guardian-consent/README.md) | Approved | Capture and store a **verifiable parental-consent record** — the lawful-basis artifact for processing a minor's data — at the **guardian-link** step of the invitus accept flow ([Decision 0003](../../decisions/0003-invite-acceptance-graph-edges.md)). |
 | [Jurisdiction Resolver](jurisdiction-resolver/README.md) | Approved | A **stateless, near-pure platform resolver** that maps a subject (a minor in context) to the applicable **child-privacy rule set + consent age**, from ordered caller-supplied signals and never from IP-geo. |
 | [Minor Data Protection](minor-data-protection/README.md) | Approved | A central **minor-data policy guard** — `minorDataPolicy(subject, regime) → constraints` — that **every** collection, sharing, advertising and profiling decision point across products consults to enforce **data-minimization defaults** and a binding **no-behavioral-ads / no-profiling** constraint for a known **minor**. |
+| [Sneat Work plans: Free, personal Pro and Business](sneat-work-plans/README.md) | Draft | A Free user collaborates in **one team**, their **active space**: |
 
 ## Open Questions
 
