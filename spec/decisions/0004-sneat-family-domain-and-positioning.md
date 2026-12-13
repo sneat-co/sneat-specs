@@ -144,6 +144,10 @@ hosts and keep one canonical marketing host (matches the sneat.money pattern).
 - 2026-07-13: initial release deployed (20 pages, worker `sneat-family`, apex +
   www→apex 301, security/caching headers, sitemap/robots/llms.txt). All routes
   return 200; no mobile overflow. No post-launch issues recorded yet.
+- 2026-12-13: amended by the founder.
+  - **Search entry point:** the calendar for recurring events (children's weekly classes, clubs and lessons) is the first way people find Sneat through search. The positioning is unchanged: pages that lead with the calendar still describe Sneat as a connected family system and link to budget, assets and contacts. General calendar terms that are not about families belong to calendarius.app, not sneat.family.
+  - **Capability status:** family assets, renewals, budget & bills, and who-owes-whom (debts) are now **in the beta**. Documents and the AI assistant stay **coming soon**. Budgetus, Assetus and Debtus are capabilities inside Sneat App, not separate listed products.
+  - **New pages:** `/calendar/`, `/recurring-kids-activities/`, `/assets/`, `/budget/` and `/debts/` (sneat-co/sneat-sites#159, renamed from `/family-*/` the same day: the domain already says "family", so the path does not repeat it). The keyword research and roadmap are in `sneat-sites/websites/sneat.family/docs/seo-strategy.md`.
 
 ## Affected Features
 - None yet (marketing site; no SpecScore feature depends on it). Related product
