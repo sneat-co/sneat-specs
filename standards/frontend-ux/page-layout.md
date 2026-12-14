@@ -105,8 +105,10 @@ version and git hash and probably build timestamp - we should do same for all
 our apps". Use `<sneat-app-version />` from `@sneat/components` (sneat-libs
 [`libs/components/src/lib/app-version/README.md`](https://github.com/sneat-co/sneat-libs/blob/main/libs/components/src/lib/app-version/README.md)),
 never a hand-rolled card. Stamp build info into a gitignored
-`build-info.generated.ts` swapped in by Angular `fileReplacements`, as
-`apps/sneat-app` in sneat-apps does; never rewrite the committed `build-info.ts`,
+`build-info.generated.ts` swapped in by Angular `fileReplacements`, following
+the `apps/sneat-app` build target in sneat-apps
+([`project.json`](https://github.com/sneat-co/sneat-apps/blob/main/apps/sneat-app/project.json))
+rather than the in-place stamp in the sneat-libs recipe; never rewrite the committed `build-info.ts`,
 which dirties every checkout that builds or serves.
 
 - It is one row, collapsed by default, that expands to show the version and the

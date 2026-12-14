@@ -90,7 +90,7 @@ recommended convention.
   motion. Judge the product page members see, not a library demo in a neutral
   theme.
 - **A redesign keeps everything it was not asked to change.** A UI or TUI
-  restyling brief requires this before any result is shown: render `origin/main`
+  restyling brief requires, before restyling starts: render `origin/main`
   as a baseline with the same fixtures and
   sizes, decide per element whether it is REDESIGNED or UNCHANGED, and make every
   UNCHANGED element match the baseline. Report an `element | baseline | now |

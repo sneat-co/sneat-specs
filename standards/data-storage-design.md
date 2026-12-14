@@ -154,7 +154,7 @@ were so many.
     addressed by ID, `users/{uid}/ext/{extension}`, never in a new top-level field such as
     `workPlan`. The extension must be registered and allowed on that path in the
     [`firestorepolicy`](https://github.com/sneat-co/sneat-go-core/tree/main/firestorepolicy)
-    registry, or writes are refused; registering it is part of the layout's approval. State
+    registry, or the placement policy refuses writes that go through it; registering it is part of the layout's approval. State
     the cost honestly: fetching that document adds one point read; budget the page's other
     reads separately. Extending the existing `users/{uid}.spaces.{id}`
     brief map is a grey area: he approved `modules` and `parentSpaceID` there, so ask before
@@ -163,8 +163,8 @@ were so many.
 15. **In a transaction, read records by ID.** **(founder)** 2026-12-04: "We rarely should use
     query operation on Firestore when doing transactions - we should try to get records by ID
     whenever possible." *(agent's wording)* A query in a transaction is billed at least one read
-    even when it returns nothing, and a broader read raises contention (under pessimistic
-    concurrency it locks more documents). Give the records a
+    even when it returns nothing, and a broader read can raise contention when concurrent writes
+    touch the documents it read (under pessimistic concurrency it also locks more of them). Give the records a
     deterministic key (a per-mode bookmark or next-due document, an event-keyed inbox
     document) so the transaction reads a bounded, countable set; a review flags any query
     inside a transaction.
