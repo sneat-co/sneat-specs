@@ -69,8 +69,10 @@ recommended convention.
    paramount for retaining users. I don't mind reasonable whitespace in landing
    pages but usage of screen estate should be efficient, especially on mobile
    screens, but information density should not come at cost of clarity." Keep
-   rows compact, drop decorative padding and empty hero areas, and keep the
-   primary action inside the first viewport of a 375px-wide phone. Density never
+   rows compact, drop decorative padding and empty hero areas, and aim to keep
+   the primary action inside the first viewport of a 375px-wide phone where the
+   flow allows (a routed form still puts its submit under its last field, see
+   [`forms.md`](./forms.md)). Density never
    beats clarity: group related data, label amounts and states plainly, and
    prefer one clear row over two cramped ones. Landing pages may breathe.
 10. **Purposeful motion.** Founder, 2026-11-13: "Always think about animations-
@@ -87,8 +89,9 @@ recommended convention.
   (clarity, contradictions, reachability, contrast), then visual polish and
   motion. Judge the product page members see, not a library demo in a neutral
   theme.
-- **A redesign keeps everything it was not asked to change.** Before showing a
-  restyled screen, render `origin/main` as a baseline with the same fixtures and
+- **A redesign keeps everything it was not asked to change.** A UI or TUI
+  restyling brief requires this before any result is shown: render `origin/main`
+  as a baseline with the same fixtures and
   sizes, decide per element whether it is REDESIGNED or UNCHANGED, and make every
   UNCHANGED element match the baseline. Report an `element | baseline | now |
   intended` table and add regression tests for anything restored. (2026-09-25: a
