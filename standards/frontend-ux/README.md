@@ -65,6 +65,45 @@ recommended convention.
 8. **Connect every screen.** A screen isn't done until its entry (who links here)
    and exit (where it sends the user) are wired to real screens. Map the flow
    before building — see [`flows.md`](./flows.md).
+9. **Dense but clear, especially on a phone.** Founder, 2026-09-07: "Great UX is
+   paramount for retaining users. I don't mind reasonable whitespace in landing
+   pages but usage of screen estate should be efficient, especially on mobile
+   screens, but information density should not come at cost of clarity." Keep
+   rows compact, drop decorative padding and empty hero areas, and keep the
+   primary action inside the first viewport of a 375px-wide phone. Density never
+   beats clarity: group related data, label amounts and states plainly, and
+   prefer one clear row over two cramped ones. Landing pages may breathe.
+10. **Purposeful motion.** Founder, 2026-11-13: "Always think about animations-
+    let's make feel of exclusive and polished product. If you can make some
+    smart/cool transitions even better." Design transitions between states,
+    progress that visibly moves and subtle living backgrounds, always with a
+    `prefers-reduced-motion` fallback and no layout shift.
+
+## Reviewing a new or redesigned screen
+
+- **UX first, then wow.** Founder, 2026-11-13: "review all new UI screens from 2
+  perspectives: excellent UX (primary priority), awesome UI (wow factor)". Look
+  at real screenshots at phone and desktop width and write the UX findings first
+  (clarity, contradictions, reachability, contrast), then visual polish and
+  motion. Judge the product page members see, not a library demo in a neutral
+  theme.
+- **A redesign keeps everything it was not asked to change.** Before showing a
+  restyled screen, render `origin/main` as a baseline with the same fixtures and
+  sizes, decide per element whether it is REDESIGNED or UNCHANGED, and make every
+  UNCHANGED element match the baseline. Report an `element | baseline | now |
+  intended` table and add regression tests for anything restored. (2026-09-25: a
+  chat redesign silently lost the composer's background; founder: "It was fine
+  before - degradation".)
+
+## Landing pages
+
+Heroes and large bands in the light theme stay light: a white or very light
+ground, with colour carried by the picture, accents and buttons. No heavy
+full-colour or dark grounds, and never an orange or red one. Founder,
+2026-12-10: "It's not just color - I don't like the heavy full color dark
+backgrounds in hero. Unless it's dark theme", and "Ideally we should be able to
+support both light (default) and dark themes". So a dark ground appears only in
+the dark theme, selected by `prefers-color-scheme`.
 
 ## Contents
 

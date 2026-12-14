@@ -97,6 +97,25 @@ create/detail/edit page, not a dialog page) it goes directly under the form's
 last field, not in a page `ion-footer` or toolbar (see [`forms.md`](./forms.md)).
 Dialog pages presented as modals follow [`modals.md`](./modals.md).
 
+## Side menu: build info
+
+Every app's side menu shows which build is running: version, short git hash and
+build timestamp. Founder, 2026-09-11: "In sneat.app we display in side menu
+version and git hash and probably build timestamp - we should do same for all
+our apps". Use `<sneat-app-version />` from `@sneat/components` and its
+`@sneat/build-info` recipe (sneat-libs
+[`libs/components/src/lib/app-version/README.md`](https://github.com/sneat-co/sneat-libs/blob/main/libs/components/src/lib/app-version/README.md)),
+never a hand-rolled card.
+
+- It is one row, collapsed by default, that expands to show the version and the
+  build line, with Ionic's own expand control and no emoji.
+- The copyright holder is Sneat.Work, linking to https://sneat.work, not the
+  app's name.
+- Each app versions independently: its own `package.json` and its own tag prefix
+  (`<app>/vX.Y.Z` in a monorepo), never the repository root's version.
+- The app also serves `/build-info.json`, so `curl` can prove which commit is
+  live.
+
 ## Segments (in-page tabs)
 
 `ion-segment` switches content within a page. Placement depends on scope:
