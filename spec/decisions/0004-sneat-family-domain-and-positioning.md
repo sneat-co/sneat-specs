@@ -149,6 +149,8 @@ hosts and keep one canonical marketing host (matches the sneat.money pattern).
   - **Capability status:** family assets, renewals, budget & bills, and who-owes-whom (debts) are now **in the beta**. Documents and the AI assistant stay **coming soon**. Budgetus, Assetus and Debtus are capabilities inside Sneat App, not separate listed products.
   - **New pages:** `/calendar/`, `/recurring-kids-activities/`, `/assets/`, `/budget/` and `/debts/` (sneat-co/sneat-sites#159, renamed from `/family-*/` the same day: the domain already says "family", so the path does not repeat it). The keyword research and roadmap are in `sneat-sites/websites/sneat.family/docs/seo-strategy.md`.
 
+- 2026-12-14: amended by founder ruling "sneat.app should have SEO on landings". The "must not carry SEO" rejection under Declined Alternatives no longer holds for sneat.app's landing pages (`/` and `/{locale}/…`): they are indexable and target searches for Sneat App as a whole. App routes stay noindex. sneat.family still owns family-framed searches. The proposed split between the two is [ecosystem SEO](https://github.com/sneat-co/backstage/blob/main/spec/ideas/ecosystem-seo.md) Open Question 14, and the work is its plan task 23.
+
 ## Affected Features
 - None yet (marketing site; no SpecScore feature depends on it). Related product
   specs are referenced only descriptively (Remindius, RenewOn, Documentus,
