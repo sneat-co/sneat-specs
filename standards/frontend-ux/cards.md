@@ -92,7 +92,9 @@ background is what makes cards read as one family.
 
 **MUST NOT:** a bare `ion-card-header` / `ion-card-title`, an `ion-card-title`
 inside a plain `ion-item`, or a card with no header row. This applies to static
-titles too, so adding a button later never changes the header's look. For
+titles too, so adding a button later never changes the header's look. A list card
+that previews a list shown in full on another page links its title to that
+page. For
 collapsible headers add `tappable`; see
 [`card-title-buttons.md`](./card-title-buttons.md) for the button conventions.
 

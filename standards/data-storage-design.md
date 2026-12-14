@@ -148,6 +148,35 @@ were so many.
     `money-belongs-to-paymentus`; how the value on the invite and the balance in Paymentus
     relate is a layout to show him, not something this page decides.
 
+14. **Never add a field to the shared user record.** **(founder)** 2026-12-11: "/users/{uid}.anything is wrong. The record shoudl always be an ID. We can do /users/{uid}/ext/work" (verbatim, typo
+    kept: not a confirmed clean version). *(agent's wording)* `users/{uid}` is shared by
+    every Sneat product, so per-product or per-module state goes in its own document
+    addressed by ID, `users/{uid}/ext/{extension}`, never in a new top-level field such as
+    `workPlan`. The extension must be registered and allowed on that path in the
+    [`firestorepolicy`](https://github.com/sneat-co/sneat-go-core/tree/main/firestorepolicy)
+    registry, or the placement policy refuses writes that go through it; registering it is part of the layout's approval. State
+    the cost honestly: fetching that document adds one point read; budget the page's other
+    reads separately. Extending the existing `users/{uid}.spaces.{id}`
+    brief map is a grey area: he approved `modules` and `parentSpaceID` there, so ask before
+    adding more.
+
+15. **In a transaction, read records by ID.** **(founder)** 2026-12-04: "We rarely should use
+    query operation on Firestore when doing transactions - we should try to get records by ID
+    whenever possible." *(agent's wording)* A query in a transaction is billed at least one read
+    even when it returns nothing, and a broader read can raise contention when concurrent writes
+    touch the documents it read (under pessimistic concurrency it also locks more of them). Give the records a
+    deterministic key (a per-mode bookmark or next-due document, an event-keyed inbox
+    document) so the transaction reads a bounded, countable set; a review flags any query
+    inside a transaction.
+
+16. **A record type checks its own invariants in `Validate()`.** **(founder)** 2026-11-16:
+    "General rule - if we have restrictions on model level that can be verified without
+    loading other data they should be in Validate on DTO type". *(agent's wording)* Limits,
+    allow-lists, formats, required fields, no-duplicate rules and length caps go in the DTO
+    or DBO type's `Validate() error`, with named constants next to the type, and are tested
+    by calling `Validate()` directly, not only through a write path. Checks that need other records (membership, uniqueness across records, another
+    document's state) stay in the facade. A brief that adds or changes a stored field says so.
+
 ## What to show for approval
 
 One page: each record kind with path, key and an example record with realistic data; what
