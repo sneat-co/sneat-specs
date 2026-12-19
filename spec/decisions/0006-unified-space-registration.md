@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/decision-specification
+format: https://specscore.org/decision-specification
 status: In Review
 ---
 # Decision: Unified space registration — generic space types with module markers
@@ -327,4 +327,4 @@ Space is a subdivision of it.** Consequences:
   instead of loading each space document to check for a parent.
 
 ---
-*This document follows the https://specscore.md/decision-specification*
+*This document follows the https://specscore.org/decision-specification*

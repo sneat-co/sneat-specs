@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/decision-specification
+format: https://specscore.org/decision-specification
 status: In Review
 ---
 # Decision: Invite acceptance — graph edges, membership, and authority
@@ -214,3 +214,6 @@ None at this time.
   opposites (parent-of/child-of, coach-of/coached-by, teammate=symmetric,
   crew/game) — shared with eventus and ToGethered (both have it open); settle once,
   platform-wide.
+
+---
+*This document follows the https://specscore.org/decision-specification*

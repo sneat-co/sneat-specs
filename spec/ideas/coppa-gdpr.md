@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/idea-specification
+format: https://specscore.org/idea-specification
 status: Specified
 ---
 
@@ -84,3 +84,6 @@ Age-gating reuses Decision 0003 minor-determination; a jurisdiction resolver (de
 ## Open Questions
 
 None at this time.
+
+---
+*This document follows the https://specscore.org/idea-specification*

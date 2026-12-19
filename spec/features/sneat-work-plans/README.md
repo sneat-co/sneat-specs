@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/feature-specification
+format: https://specscore.org/feature-specification
 status: Draft
 ---
 
@@ -2725,4 +2725,4 @@ window in `stripe-settings`), OQ-16 (archived spaces never count), OQ-19 (the
 price contract), OQ-24 (R24 and R26), OQ-26 (R26).
 
 ---
-*This document follows the https://specscore.md/feature-specification*
+*This document follows the https://specscore.org/feature-specification*

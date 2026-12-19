@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: In Review
 ---
 
@@ -252,4 +252,4 @@ Owner: one named cleanup operator. Validate project/database/manifest digest and
 - Founder final gate: review and approve the exact counted recursive deletion manifest after cutover and writer fencing. No deletion has been approved or performed.
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*

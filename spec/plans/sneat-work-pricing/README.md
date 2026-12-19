@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Draft
 ---
 # Plan: Sneat Work pricing: phase 1 (Free + Pro) and phase 2 (Business)
@@ -930,4 +930,4 @@ rules otherwise. Feature OQ-27 (whether a solo sub-team shadows its parent)
 changes task 6's recount rule and the AC `solo-child-keeps-parent`.
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*

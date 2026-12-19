@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Implemented
 ---
 # Plan: System Space Type
@@ -111,4 +111,4 @@ spaces are provisioned by the platform only, never minted by end users.
   (gameboard's reserved `games` space) is implemented.
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*
