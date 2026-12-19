@@ -43,28 +43,28 @@ Sneat Dev uses **shared ecosystem milestones** coordinated across **independent 
 ## 3. Effort Definitions (Specs Core-Compatible Format)
 
 ### Effort 001 · Specs Core Rebrand (`BR1` — Confirmed First Implementation Effort)
-- **Objective:** Rebrand `Spec Score` → `Specs Core` and `SpecScore` → `SpecsCore` across all active ecosystem repositories while keeping all domains (`specscore.md`, `specscore.org`, `specscore.studio`), lowercase `specscore` identifiers (CLI binary, `specscore.yaml`, `.specscore/`, `specscore:`, Go module paths `github.com/specscore/*`), and uppercase `SPECSCORE_*` env vars unchanged.
+- **Objective:** Rebrand `Spec Score` → `Specs Core` and `SpecScore` → `SpecsCore` across all active ecosystem repositories while keeping all domains (`specscore.org`, `specscore.org`, `specscore.studio`), lowercase `specscore` identifiers (CLI binary, `specscore.yaml`, `.specscore/`, `specscore:`, Go module paths `github.com/specscore/*`), and uppercase `SPECSCORE_*` env vars unchanged.
 - **Owner:** Optional (Human approval required at Phase 5 & completion gate `AC6`).
 - **Dependencies:** Phase 5 human sign-off (specifically `HQ-3` boundary decisions on `SpecStudio`, dual-accept transition, and Wave 1/Wave 2 scope).
 - **In Scope:**
   - Exact verified replacements: `SpecScore` → `SpecsCore`, `Spec Score` → `Specs Core`, `specScore` → `specsCore` (semantic matches verified, zero occurrences of `SPEC_SCORE`/`spec_score`/`spec-score` found in Phase 2 scan).
   - **Pre-Wave `T0` (Mandatory Refresh & Baseline, `ARG-03`, `ARG-12`):** Sync `specscore/specscore-cli` to `origin/main` (`44d9c312f937`, `v0.59.5`+, 57 commits ahead of stale local checkout), upgrade local `specscore` binary (`0.55.1` → `0.59.5`), clone `sneat-co/desk` into `~/projects/sneat-co/desk`, and re-run baseline `BR1` scan, `go test`, Vitest/Playwright, and `specscore spec lint`!
-  - **Wave 0 (`specscore-cli` + upstream catalogs, `ARG-04`):** Dual-accept compatibility release in `specscore/specscore-cli` (`ValidateSchemaHeader` accepts `# SpecScore` or `# SpecsCore`, emits `# SpecsCore` on `--fix`; `studio-toolbar` accepts `SpecScore.Studio` or `SpecsCore.Studio`; alias `exitcode.TargetNotSpecsCore = exitcode.TargetNotSpecScore`; update `.goreleaser.yml` Homebrew/Scoop copy while preserving WinGet publisher/ID per `HQ-3`), update compiled-in descriptions in `strongo/cli-helpers/cliinstall/catalog_specscore.go`, and coordinate runtime templates at `specscore.md/new/*.md` with CLI embedded fallbacks.
+  - **Wave 0 (`specscore-cli` + upstream catalogs, `ARG-04`):** Dual-accept compatibility release in `specscore/specscore-cli` (`ValidateSchemaHeader` accepts `# SpecScore` or `# SpecsCore`, emits `# SpecsCore` on `--fix`; `studio-toolbar` accepts `SpecScore.Studio` or `SpecsCore.Studio`; alias `exitcode.TargetNotSpecsCore = exitcode.TargetNotSpecScore`; update `.goreleaser.yml` Homebrew/Scoop copy while preserving WinGet publisher/ID per `HQ-3`), update compiled-in descriptions in `strongo/cli-helpers/cliinstall/catalog_specscore.go`, and coordinate runtime templates at `specscore.org/new/*.md` with CLI embedded fallbacks.
   - **Wave 1 (Core active orgs):** `specscore/*` (excl. archived & `winget-pkgs` upstream manifests), `strongo/cli-helpers`, `sneat-dev/*`, `sneat-co/desk`, `code-grapher/*` (respecting `v0.40.0` `specscore-cli` pin cleanly), `datatug/*` (core active repos), `sneat-co/sneat-specs`, `sneat-co/backstage`.
   - **Wave 2 (Fleet consumers):** Remaining active consumer repos (~180 repos with `specscore.yaml` headers / `spec/` docs) updated via deterministic `wb migrate` / `specscore spec lint --fix` in isolated `wb` worktrees.
 - **Explicit Exclusions:** No Git history rewrites; no domain/DNS/hosting changes; no production deploys unless separately authorized; no changes to archived repos, third-party forks, or frozen handover directories; no unrelated refactors; `SpecStudio` & WinGet `SpecScore.CLI` publisher/ID unchanged (pending `HQ-3`).
 - **Tasks:**
   - `T0`: Refresh `specscore-cli` to `origin/main`, upgrade local `specscore` CLI, clone `sneat-co/desk`, and re-run baseline scan & tests.
   - `T1`: Finalize per-repo file/symbol inventory, resolve `specscore/specscore` lint errors & `/app/p/` toolbar drift (`ARG-14`), and confirm `specscore-cli/internal/cli` test runtime.
-  - `T2` *(Wave 0)*: Implement dual-accept compatibility + `.goreleaser.yml` in `specscore/specscore-cli`, update `strongo/cli-helpers`, coordinate `specscore.md/new/*.md` templates, run full `go test ./...`, publish/verify release.
+  - `T2` *(Wave 0)*: Implement dual-accept compatibility + `.goreleaser.yml` in `specscore/specscore-cli`, update `strongo/cli-helpers`, coordinate `specscore.org/new/*.md` templates, run full `go test ./...`, publish/verify release.
   - `T3` *(Wave 1)*: Apply deterministic branding, UI, docs, and symbol migration across core org repos in isolated `wb` worktrees.
   - `T4` *(Wave 2)*: Run coordinated consumer migration (`wb migrate` / `specscore spec lint --fix`) across remaining active fleet repos.
-  - `T5`: Build & test all affected repositories; run residual `rg` scan (`SpecScore|Spec Score|specScore`); verify URLs (`specscore.md`, `specscore.org`, `specscore.studio`) and integration contracts (`codegrapher trace`, `wb verify`).
+  - `T5`: Build & test all affected repositories; run residual `rg` scan (`SpecScore|Spec Score|specScore`); verify URLs (`specscore.org`, `specscore.org`, `specscore.studio`) and integration contracts (`codegrapher trace`, `wb verify`).
   - `T6`: Persist evidence, intentional exceptions list (`winget-pkgs` `SpecScore.CLI`, legacy aliases, archived repos), commit SHAs/PR links, and request explicit human completion decision.
 - **Acceptance Criteria:**
   - `AC1`: Residual scan confirms zero unintended `SpecScore`/`Spec Score`/`specScore` references in audited active scope.
   - `AC2`: Consistent `Specs Core` / `SpecsCore` branding and canonical specification positioning across core docs, CLI output, and UI.
-  - `AC3`: Domains unchanged (`specscore.md`, `specscore.org`, `specscore.studio`) and live URLs + CLI/module/env contracts verified intact.
+  - `AC3`: Domains unchanged (`specscore.org`, `specscore.org`, `specscore.studio`) and live URLs + CLI/module/env contracts verified intact.
   - `AC4`: Builds, unit tests, and `specscore spec lint` pass across affected repos (or any environment blockers explicitly recorded without claiming verified).
   - `AC5`: Intentional exceptions documented; zero unrelated code changes; zero Git history rewrites.
   - `AC6`: Complete evidence bundle recorded and explicit human completion decision granted.

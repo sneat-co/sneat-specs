@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/decision-specification
+format: https://specscore.org/decision-specification
 status: In Review
 ---
 
@@ -206,4 +206,4 @@ the owner.
 - Decisions [0001](0001-unified-invite-and-rsvp-model.md) and [0003](0003-invite-acceptance-graph-edges.md) — drop `$<ext>` space references.
 
 ---
-*This document follows the https://specscore.md/decision-specification*
+*This document follows the https://specscore.org/decision-specification*

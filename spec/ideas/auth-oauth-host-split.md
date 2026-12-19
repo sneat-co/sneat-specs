@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/idea-specification
+format: https://specscore.org/idea-specification
 status: Approved
 ---
 
@@ -74,3 +74,6 @@ Sign-in for all Sneat apps no longer depends on any Cloudflare Worker: `auth.sne
 ## Open Questions
 
 None at this time — host name and CLI compatibility are decided in Decision 0007.
+
+---
+*This document follows the https://specscore.org/idea-specification*

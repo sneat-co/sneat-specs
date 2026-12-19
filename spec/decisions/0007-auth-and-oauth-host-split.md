@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/decision-specification
+format: https://specscore.org/decision-specification
 status: In Review
 ---
 # Decision: Split auth.sneat.co (Firebase sign-in) from oauth.sneat.co (Sneat OAuth server)
@@ -100,4 +100,4 @@ None yet — not implemented at decision time.
 - Whether Firebase Hosting can sit behind a proxied Cloudflare record, or `auth.sneat.co` must be DNS-only.
 
 ---
-*This document follows the https://specscore.md/decision-specification*
+*This document follows the https://specscore.org/decision-specification*

@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/idea-specification
+format: https://specscore.org/idea-specification
 status: Stale
 ---
 
@@ -104,3 +104,6 @@ Add SpaceTypeSystem + IsValidSpaceType; branch the dal4spaceus module-space work
 - **Naming.** `SpaceTypeSystem` vs `SpaceTypeShared`/`SpaceTypePublic` — `System`
   chosen to connote platform-owned + not-user-facing; revisit if a user-facing
   shared space is later wanted.
+
+---
+*This document follows the https://specscore.org/idea-specification*
